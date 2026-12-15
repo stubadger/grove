@@ -436,7 +436,7 @@
   };
 
   /* ================= the bank and shop ================= */
-  function price(id) { return C.prices[id] != null ? C.prices[id] : 300; }
+  function price(id) { return C.prices[id] != null ? C.prices[id] : 900; }
   L.shopItems = function () {
     return {
       decor: P.decor.map(function (d) { return { id: d.id, name: d.name, kind: 'decor', cost: price(d.id) }; }).sort(function (a, b) { return a.cost - b.cost; }),
@@ -522,13 +522,13 @@
       '<label class="mini">Shows in<select name="group">' + gopts('day') + '</select></label>' +
       '<label class="mini">Counts towards<select name="area">' + S.areas().filter(function (a) { return a.kind !== 'tasks'; }).map(function (a) { return '<option value="' + a.id + '"' + (a.id === 'upkeep' ? ' selected' : '') + '>' + a.name + '</option>'; }).join('') + '</select></label>' +
       '<button class="btn sm primary">Add tracker</button></form></section>';
-    var treats = '<section class="card" id="treats"><header><h3>' + icon('coin') + ' Treats and prices</h3></header><p class="sub">What a real-life reward costs in XP. A day of ticks is worth about 100.</p>' +
+    var treats = '<section class="card" id="treats"><header><h3>' + icon('coin') + ' Treats and prices</h3></header><p class="sub">What a real-life reward costs in XP. A good day earns roughly 100 to 150 XP.</p>' +
       S.treats().map(function (t) {
         return '<div class="row"><span class="nm">' + esc(t.text) + '</span><input type="number" min="0" max="100000" step="10" value="' + t.cost + '" data-cost="' + t.id + '" aria-label="Price of ' + esc(t.text) + '" data-key="cost-' + t.id + '">' +
           (t.custom ? '<button class="x" data-act="treat-remove" data-id="' + t.id + '" aria-label="Remove ' + esc(t.text) + '">×</button>' : '') + '</div>';
       }).join('') +
       '<form class="addrow" data-form="add-treat"><input type="text" name="t" maxlength="60" placeholder="For example: New book" aria-label="New treat" required>' +
-      '<label class="every">costs <input type="number" name="cost" min="0" max="100000" step="10" value="200" aria-label="Price"> XP</label><button class="btn sm primary">Add treat</button></form></section>';
+      '<label class="every">costs <input type="number" name="cost" min="0" max="100000" step="10" value="600" aria-label="Price"> XP</label><button class="btn sm primary">Add treat</button></form></section>';
     var f = s.focus;
     var focus = '<section class="card"><header><h3>' + icon('sprout') + ' Focus sessions</h3></header><div class="fields"><div class="fld"><label for="f-len">Usual length</label><select id="f-len" data-focus-set="mins" data-key="f-len">' +
       C.focus.lengths.map(function (m) { return '<option value="' + m + '"' + (m === f.mins ? ' selected' : '') + '>' + m + ' minutes</option>'; }).join('') + '</select></div></div>' +
@@ -545,7 +545,7 @@
     }
     if (kind === 'add-treat') {
       var c = parseInt(form.elements.cost.value, 10);
-      S.addTreat(text, c >= 0 ? c : 200); U().toast('Treat added'); return true;
+      S.addTreat(text, c >= 0 ? c : 600); U().toast('Treat added'); return true;
     }
     return earlierSubmit ? earlierSubmit(kind, form, text) : false;
   };

@@ -479,7 +479,7 @@
             var fm = [25, 45, 60][Math.floor(rnd() * 3)], fok = rnd() < 0.8;
             day.focus = [{ s: Math.round(560 + rnd() * 600), m: fok ? fm : Math.round(fm * rnd()), ok: fok ? 1 : 0, l: C.focus.labels[Math.floor(rnd() * 3)], p: ['sunflower', 'bluebell', 'foxglove'][Math.floor(rnd() * 3)] }];
           }
-          if (i % 17 === 5) day.buys = [{ id: 'takeaway', c: 400, k: 'treat', n: 'Takeaway dinner' }];
+          if (i % 17 === 5) day.buys = [{ id: 'takeaway', c: 1200, k: 'treat', n: 'Takeaway dinner' }];
           if (rnd() < 0.8) {
             var lift = day.checks.bed ? 0.5 : 0;
             day.energy = Math.max(1, Math.min(5, Math.round(2.3 + prog * 1.2 + lift + (rnd() - 0.5) * 2)));

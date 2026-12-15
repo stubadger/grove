@@ -14,7 +14,7 @@ window.LD = window.LD || {};
 LD.config = {
   appName: 'Grove',
   /* Shown at the bottom of Settings so it is easy to tell which version a device is running. Change it with every publish. */
-  version: '15 December 2026, a',
+  version: '15 December 2026, b',
   /* Where the published copy lives. Used for the link inside phone reminders. */
   siteUrl: 'https://stubadger.github.io/grove/',
 
@@ -140,21 +140,22 @@ LD.config = {
 
   /* ---------------- The bank and shop ----------------
      Every XP earned also goes into a bank. Spending it never lowers a level.
-     Treats are real-life rewards; the owner can change prices and add their own. */
+     Treats are real-life rewards; the owner can change prices and add their own.
+     Priced against a typical good day of 100 to 150 XP: a cheat meal is about a week of steady days. */
   treats: [
-    { id: 'takeaway', text: 'Takeaway dinner',            cost: 400 },
-    { id: 'cheat',    text: 'Cheat meal',                 cost: 250 },
-    { id: 'sweet',    text: 'Something sweet',            cost: 100 },
-    { id: 'gaming',   text: 'A long gaming session',      cost: 200 },
-    { id: 'movie',    text: 'Movie night',                cost: 200 },
-    { id: 'liein',    text: 'A lie-in, no alarm',         cost: 150 },
-    { id: 'gear',     text: 'Something new for the gym',  cost: 1500 }
+    { id: 'takeaway', text: 'Takeaway dinner',            cost: 1200 },
+    { id: 'cheat',    text: 'Cheat meal',                 cost: 750 },
+    { id: 'sweet',    text: 'Something sweet',            cost: 300 },
+    { id: 'gaming',   text: 'A long gaming session',      cost: 600 },
+    { id: 'movie',    text: 'Movie night',                cost: 600 },
+    { id: 'liein',    text: 'A lie-in, no alarm',         cost: 450 },
+    { id: 'gear',     text: 'Something new for the gym',  cost: 4500 }
   ],
   /* grove decorations and extra plant kinds, by price. Plants every section starts with are free. */
   prices: {
-    stones: 60, path: 140, lantern: 120, flowers: 160, butterflies: 150, bench: 200, lights: 260, planter: 250, pond: 300,
-    beehive: 350, campfire: 400, hammock: 450, owl: 500, arch: 600, deer: 900, treehouse: 1200,
-    oak: 300, maple: 300, birch: 300, bamboo: 250, sunflower: 200
+    stones: 180, path: 420, lantern: 360, flowers: 480, butterflies: 450, bench: 600, lights: 780, planter: 750, pond: 900,
+    beehive: 1050, campfire: 1200, hammock: 1350, owl: 1500, arch: 1800, deer: 2700, treehouse: 3600,
+    oak: 900, maple: 900, birch: 900, bamboo: 750, sunflower: 600
   },
 
   /* ---------------- Focus sessions (Study) ---------------- */
