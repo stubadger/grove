@@ -30,6 +30,7 @@
   /* the key an exercise is saved under, made from its name */
   LD.exKey = function (name) { return String(name).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''); };
   var cfgHabit = {}; C.habits.forEach(function (h) { cfgHabit[h.id] = h; });
+  var cfgTracker = {}; (C.trackers || []).forEach(function (t) { cfgTracker[t.id] = t; });
   var UI_DEFAULTS = { sky: 'auto', season: 'auto', hemi: 'auto', falling: true, checkin: true, fx: true, lastNight: true, lastNightUntil: 15, suggestGoal: true, name: '' };
 
   /* ---------------- store ---------------- */
@@ -42,17 +43,23 @@
     blank: function () {
       var s = {};
       for (var k in C.defaults) s[k] = C.defaults[k];
-      s.enabled = { areas: {}, habits: {}, chores: {} };
+      s.enabled = { areas: {}, habits: {}, chores: {}, trackers: {} };
       s.every = {};                              // chore id -> days between
       s.plants = {};                             // section id -> plant id
       s.text = {};                               // habit or chore id -> renamed text
       s.xp = {};                                 // overrides for config xp values
-      s.custom = { habits: [], chores: [], meals: [] };   // items added by the owner
+      s.custom = { habits: [], chores: [], meals: [], trackers: [], treats: [] };   // items added by the owner
       s.decor = {};                              // decoration id -> false when hidden
       s.days = {};                               // habit id -> weekdays it applies on (0 = Monday); absent means every day
       s.group = {};                              // habit id -> the card it was moved to (morning, day, evening)
       s.order = [];                              // habit ids in the owner's chosen order
       s.remind = { morning: true, winddown: true, evening: true, eveningAt: '20:30' };   // phone reminders to put in the calendar file
+      s.minimum = null;                          // habit ids for an Easy day (null = the config list)
+      s.owned = {};                              // decoration or plant id -> true when bought, or kept from before the shop
+      s.cost = {};                               // treat id -> the price the owner set
+      s.chart = {};                              // tracker id -> chart type chosen on its page
+      s.panels = {};                             // dashboard panel id -> false when hidden
+      s.focus = { mins: C.focus.mins, label: C.focus.labels[0], plant: 'sunflower', strict: false };
       s.ui = {};
       for (var u in UI_DEFAULTS) s.ui[u] = UI_DEFAULTS[u];
       s.dayStartsHour = C.dayStartsHour;
@@ -64,11 +71,14 @@
       if (!st || typeof st !== 'object') return b;
       var s = st.settings || {};
       for (var k in b.settings) if (s[k] === undefined) s[k] = b.settings[k];
-      ['areas', 'habits', 'chores'].forEach(function (k) { if (!s.enabled[k]) s.enabled[k] = {}; });
+      ['areas', 'habits', 'chores', 'trackers'].forEach(function (k) { if (!s.enabled[k]) s.enabled[k] = {}; });
       for (var u in UI_DEFAULTS) if (s.ui[u] === undefined) s.ui[u] = UI_DEFAULTS[u];
       if (!s.custom.habits) s.custom.habits = [];
       if (!s.custom.chores) s.custom.chores = [];
       if (!s.custom.meals) s.custom.meals = [];
+      if (!s.custom.trackers) s.custom.trackers = [];
+      if (!s.custom.treats) s.custom.treats = [];
+      for (var fk in b.settings.focus) if (s.focus[fk] === undefined) s.focus[fk] = b.settings.focus[fk];
       st.settings = s;
       st.days = st.days || {};
       st.chores = st.chores || {};
@@ -284,7 +294,12 @@
 
     toggleCheck: function (date, id) {
       var d = S.day(date, true);
-      if (d.checks[id]) delete d.checks[id]; else d.checks[id] = 1;
+      if (d.checks[id]) { delete d.checks[id]; if (d.at) delete d.at[id]; }
+      else {
+        d.checks[id] = 1;
+        /* when it was ticked, as minutes from midnight (after midnight counts on past 24:00), for the time-of-day charts */
+        if (date === D.today()) { d.at = d.at || {}; d.at[id] = D.hour() * 60 + new Date().getMinutes(); }
+      }
       S.save();
     },
     setSteps: function (date, n) {
@@ -336,6 +351,80 @@
     toggleTask: function (date, i) { var t = S.day(date, true).tasks; if (t && t[i]) { t[i].d = !t[i].d; S.save(); } },
     removeTask: function (date, i) { var t = S.day(date, true).tasks; if (t) { t.splice(i, 1); S.save(); } },
 
+    /* ---------- trackers: a number for a day (day.vals[id]) ---------- */
+    allTrackers: function () { return (C.trackers || []).concat(S.state.settings.custom.trackers.filter(function (t) { return !t.removed; })); },
+    tracker: function (id) { return cfgTracker[id] || S.state.settings.custom.trackers.filter(function (t) { return t.id === id; })[0] || null; },
+    /* trackers that are switched on and whose section is on, optionally only one card's (morning, day, evening) */
+    trackers: function (group) {
+      return S.allTrackers().filter(function (t) {
+        var a = LD.areaById[t.area];
+        return S.isOn('trackers', t) && (!a || S.isOn('areas', a)) && (!group || (S.state.settings.group[t.id] || t.group) === group);
+      });
+    },
+    groupOf: function (item) { return S.state.settings.group[item.id] || item.group; },
+    val: function (date, id) { var d = S.state.days[date]; return d && d.vals && d.vals[id] != null ? d.vals[id] : null; },
+    setVal: function (date, id, v) {
+      var d = S.day(date, true);
+      d.vals = d.vals || {};
+      if (v == null || v === '' || (typeof v === 'number' && isNaN(v))) delete d.vals[id]; else d.vals[id] = v;
+      if (!Object.keys(d.vals).length) delete d.vals;
+      S.save();
+    },
+    addTracker: function (o) {
+      S.state.settings.custom.trackers.push({ id: 't' + Date.now().toString(36), text: o.text, kind: o.kind || 'count', group: o.group || 'day',
+        area: o.area || 'upkeep', unit: o.unit || '', max: o.kind === 'number' ? 100000 : 50, step: o.kind === 'number' ? 0.5 : 1, goal: o.goal || null, custom: true });
+      S.save();
+    },
+
+    /* ---------- Easy day: only the bare minimum shows, and finishing it counts as a full day ---------- */
+    minimum: function () {
+      var ids = S.state.settings.minimum || C.minimum || [];
+      return ids.map(S.habit).filter(function (h) { return h && !h.removed; });
+    },
+    isEasy: function (date) { return !!(S.state.days[date] && S.state.days[date].easy); },
+    setEasy: function (date, on) { var d = S.day(date, true); if (on) d.easy = 1; else delete d.easy; S.save(); },
+    toggleMinimum: function (id) {
+      var ids = (S.state.settings.minimum || C.minimum || []).slice(), i = ids.indexOf(id);
+      if (i >= 0) ids.splice(i, 1); else ids.push(id);
+      S.state.settings.minimum = ids; S.save();
+    },
+
+    /* ---------- the bank: purchases are kept on the day they were made (day.buys) so they sync ---------- */
+    buys: function () {
+      var out = [];
+      for (var d in S.state.days) (S.state.days[d].buys || []).forEach(function (b) { out.push({ date: d, id: b.id, c: b.c, k: b.k, n: b.n }); });
+      return out.sort(function (a, b) { return a.date < b.date ? 1 : -1; });
+    },
+    spent: function () { return S.buys().reduce(function (a, b) { return a + (b.c || 0); }, 0); },
+    owns: function (id) { return !!S.state.settings.owned[id]; },
+    buy: function (item) {
+      var d = S.day(D.today(), true);
+      d.buys = d.buys || [];
+      d.buys.push({ id: item.id, c: item.cost, k: item.kind, n: item.name });
+      if (item.kind !== 'treat') S.state.settings.owned[item.id] = true;
+      S.save();
+    },
+    /* undo the newest purchase of a treat on its day (a mis-tap) */
+    unbuy: function (date, idx) {
+      var d = S.state.days[date];
+      if (!d || !d.buys || !d.buys[idx]) return;
+      var b = d.buys.splice(idx, 1)[0];
+      if (b.k !== 'treat') delete S.state.settings.owned[b.id];
+      if (!d.buys.length) delete d.buys;
+      S.save();
+    },
+    treats: function () {
+      var s = S.state.settings;
+      return C.treats.concat(s.custom.treats.filter(function (t) { return !t.removed; })).map(function (t) {
+        return { id: t.id, text: s.text[t.id] || t.text, cost: s.cost[t.id] != null ? s.cost[t.id] : t.cost, custom: t.custom };
+      });
+    },
+    addTreat: function (text, cost) { S.state.settings.custom.treats.push({ id: 'r' + Date.now().toString(36), text: text, cost: cost, custom: true }); S.save(); },
+
+    /* ---------- focus sessions: day.focus = [{ s: start (minutes), m: minutes, ok: 1 harvested / 0 wilted, l: label, p: plant }] ---------- */
+    addFocus: function (date, rec) { var d = S.day(date, true); d.focus = d.focus || []; d.focus.push(rec); S.save(); },
+    focusOn: function (date) { var d = S.state.days[date]; return (d && d.focus) || []; },
+
     exportText: function () { return JSON.stringify(S.state, null, 1); },
     importText: function (text) {
       var st = JSON.parse(text);
@@ -376,6 +465,21 @@
               });
             }
           }
+          /* when habits were ticked, trackers, focus sessions and the odd treat, so the newer charts have something to show */
+          var GT = { morning: [420, 150], day: [720, 300], evening: [1170, 240] };
+          day.at = {};
+          for (var hid in day.checks) { var hh = cfgHabit[hid]; if (hh) day.at[hid] = Math.round(GT[hh.group][0] + rnd() * GT[hh.group][1] - (hh.late ? 0 : 0)); }
+          day.vals = {};
+          if (rnd() < 0.7) day.vals.wake = Math.round(400 + (1 - prog) * 70 + (rnd() - 0.5) * 80);
+          if (rnd() < 0.6) day.vals.sleepq = Math.max(1, Math.min(5, Math.round(2.5 + prog + (rnd() - 0.5) * 2)));
+          if (rnd() < 0.65) day.vals.water = Math.round(3 + prog * 4 + rnd() * 3);
+          if (rnd() < 0.45) day.vals.outsideM = Math.round((10 + rnd() * 60) / 5) * 5;
+          if (rnd() < 0.5) day.vals.stress = Math.max(1, Math.min(5, Math.round(3.4 - prog + (rnd() - 0.5) * 2)));
+          if (rnd() < 0.3 + 0.3 * prog) {
+            var fm = [25, 45, 60][Math.floor(rnd() * 3)], fok = rnd() < 0.8;
+            day.focus = [{ s: Math.round(560 + rnd() * 600), m: fok ? fm : Math.round(fm * rnd()), ok: fok ? 1 : 0, l: C.focus.labels[Math.floor(rnd() * 3)], p: ['sunflower', 'bluebell', 'foxglove'][Math.floor(rnd() * 3)] }];
+          }
+          if (i % 17 === 5) day.buys = [{ id: 'takeaway', c: 400, k: 'treat', n: 'Takeaway dinner' }];
           if (rnd() < 0.8) {
             var lift = day.checks.bed ? 0.5 : 0;
             day.energy = Math.max(1, Math.min(5, Math.round(2.3 + prog * 1.2 + lift + (rnd() - 0.5) * 2)));
@@ -441,6 +545,9 @@
         (day.tasks || []).forEach(function (t) { if (t.d) add('tasks', C.xp.task); });
         if (day.energy) add('upkeep', C.xp.checkin);   /* noticing how you are counts as looking after yourself */
         if (day.mood) add('upkeep', C.xp.checkin);
+        for (var tv in (day.vals || {})) { var tk = S.tracker(tv); if (tk) add(tk.area || 'upkeep', S.xp('track')); }
+        (day.focus || []).forEach(function (fs) { if (fs.ok) add('study', Math.round(fs.m * S.xp('focusPerMin'))); });
+        if (day.easy) { var mn = S.minimum(); if (mn.length && mn.every(function (h) { return day.checks[h.id]; })) add('upkeep', S.xp('easyDone')); }
       }
       C.chores.concat(S.state.settings.custom.chores).forEach(function (ch) {
         if ((S.state.chores[ch.id] || []).indexOf(date) >= 0) add(ch.area || 'upkeep', ch.xp);
@@ -484,6 +591,10 @@
       });
       for (id in S.state.chores) st.totals.chores += S.state.chores[id].length;
       st.lastLogged = lastLogged;
+      /* the bank: every XP ever earned, less what has been spent. Spending never lowers a level. */
+      st.spent = S.spent(); st.bank = Math.max(0, st.total - st.spent);
+      st.totals.focusMin = 0; st.totals.harvests = 0;
+      for (d in S.state.days) (S.state.days[d].focus || []).forEach(function (fs) { if (fs.ok) { st.totals.focusMin += fs.m; st.totals.harvests++; } });
       return st;
     },
 
@@ -499,15 +610,16 @@
     /* one section on one day: how much of what was possible got done */
     areaDay: function (areaId, date) {
       var day = S.day(date), hs = S.habitsFor(date, areaId), done = 0, of = hs.length;
+      if (day.easy) { var mins = S.minimum().map(function (h) { return h.id; }); hs = hs.filter(function (h) { return mins.indexOf(h.id) >= 0; }); of = hs.length; }
       hs.forEach(function (h) { if (day.checks[h.id]) done++; });
-      if (areaId === 'move') { of += 1; if (day.steps) done += Math.min(1, day.steps / G.goalFor(day)); }
+      if (areaId === 'move' && !day.easy) { of += 1; if (day.steps) done += Math.min(1, day.steps / G.goalFor(day)); }
       if (areaId === 'tasks') { var t = day.tasks || []; of = t.length; done = t.filter(function (x) { return x.d; }).length; }
       return { done: done, of: of, pct: of ? done / of : null };
     },
     /* whole-day completion 0..1, or null when nothing was logged */
     dayPct: function (date) {
       var day = S.state.days[date];
-      var any = day && (Object.keys(day.checks || {}).length || day.steps || day.workout || day.energy || day.mood);
+      var any = day && (Object.keys(day.checks || {}).length || day.steps || day.workout || day.energy || day.mood || day.vals || day.focus || day.easy);
       if (!any) {
         for (var id in S.state.chores) if (S.state.chores[id].indexOf(date) >= 0) { any = true; break; }
       }

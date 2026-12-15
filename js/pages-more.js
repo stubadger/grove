@@ -17,16 +17,15 @@
   /* ================= Grove tab ================= */
   LD.pages.grove = function (st) {
     var U = LD.ui, s = S.state.settings, season = P.seasons[P.seasonNow(s.ui.season, s.ui.hemi)], sk = P.skyText(s.ui.hemi);
-    var have = P.decor.filter(function (d) { return d.level <= st.level; }), next = P.decor.filter(function (d) { return d.level > st.level; })[0];
+    var have = P.decor.filter(function (d) { return S.owns(d.id); });
     var opts = function (list, v) { return list.map(function (o) { return '<option value="' + o[0] + '"' + (o[0] === v ? ' selected' : '') + '>' + o[1] + '</option>'; }).join(''); };
     var scene = '<section class="hero grovebig"><div class="scene" data-scene="' + U.phaseNow(true) + '" data-mode="grove"></div>' +
-      '<div class="herotop"><div class="hgreet"><h1>Your grove</h1><div class="datenav"><span>' + season.name + ' · level ' + st.level + ' · ' + have.length + ' of ' + P.decor.length + ' things found</span></div></div></div></section>';
-    var tray = '<section class="card"><header><h3>' + U.icon('star') + ' In your grove</h3></header><p class="sub">New things arrive by themselves as you level up. Tap one to hide it or bring it back.' +
-      (next ? ' Next: ' + next.name + ' at level ' + next.level + '.' : ' You have found everything.') + '</p><div class="decorgrid">' +
+      '<div class="herotop"><div class="hgreet"><h1>Your grove</h1><div class="datenav"><span>' + season.name + ' · level ' + st.level + ' · ' + have.length + ' of ' + P.decor.length + ' things in it</span></div></div></div></section>';
+    var tray = '<section class="card"><header><h3>' + U.icon('star') + ' In your grove</h3></header><p class="sub">Things you own. Tap one to hide it or bring it back. More are in the <a href="#/shop">shop</a>, paid for with banked XP.</p><div class="decorgrid">' +
       P.decor.map(function (d) {
-        var locked = d.level > st.level, on = !locked && s.decor[d.id] !== false;
+        var locked = !S.owns(d.id), on = !locked && s.decor[d.id] !== false;
         return '<button class="decor' + (locked ? ' locked' : on ? ' on' : '') + '"' + (locked ? ' disabled' : ' data-act="decor" data-id="' + d.id + '" aria-pressed="' + on + '"') + ' data-key="dc-' + d.id + '">' +
-          P.decorIcon(d.id, 52) + '<b>' + d.name + '</b><span>' + (locked ? 'Level ' + d.level : on ? 'Showing' : 'Hidden') + '</span></button>';
+          P.decorIcon(d.id, 52) + '<b>' + d.name + '</b><span>' + (locked ? 'In the shop' : on ? 'Showing' : 'Hidden') + '</span></button>';
       }).join('') + '</div></section>';
     var look = '<section class="card"><header><h3>' + U.icon('sun') + ' Season and sky</h3></header><div class="fields">' +
       '<div class="fld"><label for="g-season">Season</label><select id="g-season" data-ui="season" data-key="g-season">' +

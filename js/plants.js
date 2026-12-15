@@ -162,14 +162,15 @@
   function fern(st) {
     if (!st) return patch(0, 11, 4) + fiddle(-3, 21) + fiddle(3, 14, true) + fiddle(-9, 8);
     var n = [0, 3, 5, 7, 9, 11][st], len = [0, 40, 52, 63, 74, 84][st], dens = [0, 7.2, 6.4, 5.6, 4.9, 4.3][st], spread = [0, 0.85, 1, 1.1, 1.18, 1.22][st];
-    var out = patch(st, 8 + st * 3.4, 4), order = [], i;
+    /* young fronds still unrolling sit behind the open ones, and only while the fern is young: a grown fern has none,
+       so nothing of the seedling seems to stay on top of it */
+    var out = patch(st, 8 + st * 3.4, 4) + (st === 1 ? fiddle(-2, 13) : st === 2 ? fiddle(-3, 15) + fiddle(3, 11, true) : ''), order = [], i;
     for (i = 0; i < n; i++) order.push(i);
     order.sort(function (a, b) { return Math.abs(b - (n - 1) / 2) - Math.abs(a - (n - 1) / 2); });
     order.forEach(function (i) {
       var t = (i / (n - 1)) * 2 - 1, back = Math.abs(t) > 0.6;
       out += frond(t * spread, len * (1 - 0.24 * Math.abs(t)) * (0.92 + ((i * 37) % 10) / 70), back ? FERN[0] : i % 2 ? FERN[1] : FERN[2], dens);
     });
-    if (st >= 2) out += fiddle(-3, 9 + st * 2.4) + fiddle(4, 6 + st * 2, true);
     return out;
   }
 
@@ -382,7 +383,7 @@
       lv(g.xl, leafD(tx, ty, 11 + st, 2.4, -62 + c.lean * 2))(g.l, leafD(tx, ty, 10 + st, 2.3, -118 + c.lean * 2))('#8cc65a', leafD(tx, ty, 9 + st * 0.6, 2.1, -90 + c.lean * 2));
       culms += fill(L + R + 'Z', 'url(#' + (c.i % 3 === 1 ? 'pg-culm2' : 'pg-culm') + ')') + line(nodes, '#2c5a2e', 1.1);
     });
-    return patch(st, 10 + n * 3.8, 6) + fill(back, '#2f6a3a') + culms + lv.out() + (st >= 4 ? shoot(-13, 0.6) : '') + (st === 5 ? shoot(14, 0.8) : '') + (st >= 3 ? sprigs(10 + n * 3.8, st, 7) : '');
+    return patch(st, 10 + n * 3.8, 6) + fill(back, '#2f6a3a') + culms + lv.out() + (st >= 3 ? sprigs(10 + n * 3.8, st, 7) : '');
   }
 
   /* ---- berry bush: the berries come in pale and ripen as it grows ---- */

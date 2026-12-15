@@ -27,7 +27,13 @@
     pencil: 'M4 20l1-4L16.5 4.5a2.1 2.1 0 0 1 3 3L8 19zM14.5 6.5l3 3',
     cloud: 'M7 18a4 4 0 0 1-.6-7.95A5.5 5.5 0 0 1 17 9.5a4.25 4.25 0 0 1 .5 8.5z',
     sprout: 'M12 21V11M12 11C12 7 9 5 5 5c0 4 3 6 7 6M12 13c0-3 2.5-5 6.5-5 0 3.5-2.5 5-6.5 5',
-    clock: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 2'
+    clock: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 2',
+    coin: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM14.8 8.6c-.5-.8-1.5-1.3-2.8-1.3-1.7 0-2.8.9-2.8 2.1 0 2.9 5.8 1.5 5.8 4.6 0 1.3-1.2 2.2-3 2.2-1.4 0-2.5-.6-3-1.5M12 5.6v1.7M12 16.2v1.9',
+    heart: 'M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z',
+    people: 'M9 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM3.5 19c.6-3 2.8-5 5.5-5s4.9 2 5.5 5M16 11a2.6 2.6 0 1 0 0-5.2M17.5 14.2c1.7.6 2.8 2.3 3 4.8',
+    brief: 'M4 8h16v11H4zM9 8V5.5h6V8M4 13h16',
+    gear: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 13.5l1.6 1.2-2 3.4-1.9-.7a7 7 0 0 1-1.9 1.1L15 20.5h-4l-.3-2a7 7 0 0 1-1.9-1.1l-1.9.7-2-3.4 1.6-1.2a7 7 0 0 1 0-2.2L4.9 10.1l2-3.4 1.9.7a7 7 0 0 1 1.9-1.1l.3-2h4l.3 2a7 7 0 0 1 1.9 1.1l1.9-.7 2 3.4-1.6 1.2a7 7 0 0 1 0 2.2z',
+    chart: 'M4 20V4M4 20h16M8 16v-5M12 16V8M16 16v-3'
   };
   function icon(n) { return '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="' + (ICON[n] || '') + '"/></svg>'; }
 
@@ -63,14 +69,15 @@
 
   /* ---------------- navigation ---------------- */
   function route() { return (location.hash || '#/').replace(/^#\/?/, ''); }
+  /* a slim bar instead of a row of tabs: the dashboard is the way into everything */
   function nav(r, st) {
-    var items = [{ r: '', n: 'Today', i: 'leaf' }, { r: 'grove', n: 'Grove', i: 'sprout' }]
-      .concat(S.areas().map(function (a) { return { r: a.id, n: a.name, i: a.icon }; }))
-      .concat([{ r: 'journey', n: 'Journey', i: 'peak' }, { r: 'settings', n: 'Settings', i: 'sliders' }]);
-    var p = G.progress(st.total, C.xp.base);
-    return '<div class="navin"><a class="brand" href="#/">' + icon('tree') + '<span>' + esc(S.name()) + '</span></a><nav aria-label="Sections">' +
-      items.map(function (it) { return '<a href="#/' + it.r + '"' + (it.r === r || (it.r === 'journey' && (r === 'stats' || r === 'week')) ? ' class="on" aria-current="page"' : '') + '>' + icon(it.i) + '<span>' + it.n + '</span></a>'; }).join('') +
-      '</nav>' + syncDot() + '<a class="lvchip" href="#/journey" aria-label="Level ' + p.level + ', open Journey"><b>Lv ' + p.level + '</b><span class="mini"><i style="width:' + (p.pct * 100).toFixed(0) + '%"></i></span></a></div>';
+    var p = G.progress(st.total, C.xp.base), top = r.split('/')[0];
+    var link = function (to, ic, label, on) { return '<a class="nb' + (on ? ' on' : '') + '" href="#/' + to + '" aria-label="' + label + '" title="' + label + '"' + (on ? ' aria-current="page"' : '') + '>' + icon(ic) + '</a>'; };
+    return '<div class="navin"><a class="brand" href="#/">' + icon('tree') + '<span>' + esc(S.name()) + '</span></a><span class="sp"></span>' +
+      (r === '' ? LD.life.easySwitch(D.today()) : '') + syncDot() +
+      '<a class="bankchip' + (top === 'shop' ? ' on' : '') + '" href="#/shop" aria-label="' + num(st.bank) + ' XP in the bank, open the shop">' + icon('coin') + '<b>' + num(st.bank) + '</b></a>' +
+      '<a class="lvchip' + (top === 'journey' ? ' on' : '') + '" href="#/journey" aria-label="Level ' + p.level + ', open Journey"><b>Lv ' + p.level + '</b><span class="mini"><i style="width:' + (p.pct * 100).toFixed(0) + '%"></i></span></a>' +
+      link('grove', 'sprout', 'Grove', top === 'grove') + link('stats', 'chart', 'Stats', top === 'stats' || top === 'week') + link('settings', 'gear', 'Settings', top === 'settings') + '</div>';
   }
   /* small cloud in the top bar once sync is on: shows whether the last sync worked */
   function syncDot() {
@@ -118,17 +125,18 @@
     return C.groups.map(function (g) { return '<option value="' + g.id + '"' + (g.id === sel ? ' selected' : '') + '>' + g.name + '</option>'; }).join('');
   }
   function groupCard(g, date, now, isToday) {
-    var hs = S.habitsFor(date).filter(function (h) { return h.group === g.id; });
-    if (!hs.length) return '';
+    var hs = S.habitsFor(date).filter(function (h) { return h.group === g.id; }), trk = LD.life.trackersFor(g.id, date);
+    if (!hs.length && !trk) return '';
     var done = hs.filter(function (h) { return S.day(date).checks[h.id]; }).length;
-    var all = done === hs.length;
+    var all = hs.length > 0 && done === hs.length;
     /* a habit can be added straight onto this card */
     var add = !isToday ? '' : view.addTo === g.id ?
       '<form class="addhere" data-form="add-here" data-group="' + g.id + '"><input type="text" name="t" maxlength="80" placeholder="For example: Take tablets" aria-label="New habit" required data-key="add-here">' +
       '<label class="mini">Counts towards<select name="area">' + areaOptions('upkeep') + '</select></label><div class="btnrow"><button class="btn sm primary">Add</button><button type="button" class="btn sm ghost" data-act="add-here-cancel">Cancel</button></div></form>' :
       '<button class="addlink" data-act="add-here" data-group="' + g.id + '" data-key="addto-' + g.id + '">+ Add a habit here</button>';
-    return '<section class="card' + (now && !all ? ' now' : '') + (all ? ' complete' : '') + '"><header><h3>' + icon(g.icon) + ' ' + g.name + '</h3>' + (now && !all ? '<span class="tag">Now</span>' : '') +
-      '<span class="count">' + (all ? 'All done' : done + '/' + hs.length) + '</span></header><div class="ticks">' + hs.map(function (h) { return tickRow(h, date); }).join('') + '</div>' + add + '</section>';
+    /* the title opens that time of day's own page, with its history and charts */
+    return '<section class="card' + (now && !all ? ' now' : '') + (all ? ' complete' : '') + '"><header><h3><a class="hlink" href="#/g/' + g.id + '">' + icon(g.icon) + ' ' + g.name + '<span class="chev">›</span></a></h3>' + (now && !all ? '<span class="tag">Now</span>' : '') +
+      '<span class="count">' + (all ? 'All done' : hs.length ? done + '/' + hs.length : '') + '</span></header>' + (hs.length ? '<div class="ticks">' + hs.map(function (h) { return tickRow(h, date); }).join('') + '</div>' : '') + trk + add + '</section>';
   }
   function moveCard(date, isToday) {
     var s = S.state.settings, day = S.day(date), goal = day.steps ? G.goalFor(day) : s.stepGoal, a = LD.areaById.move;
@@ -200,13 +208,17 @@
     var welcome = (!S.hasData() && !S.state.welcomed) ?
       '<div class="banner"><span><b>Welcome to your grove.</b> Tick things off as you do them and your plants grow. Want to see what it looks like after ten weeks?</span><span class="sp"></span>' +
       '<button class="btn sm primary" data-act="demo-load">Show demo data</button><button class="btn sm ghost" data-act="welcome-hide">Hide</button></div>' : '';
-    var prev = 0, cards = '';
+    var top = welcome + (isToday ? LD.more.welcomeBack(st) + LD.more.recapBanner() : '') + hero(st, date, isToday);
+    /* Easy day: only the bare minimum, unless the owner asks to see everything */
+    if (S.isEasy(date) && !view.showAll) return top + '<div class="cards flow">' + LD.life.easyBoard(date, st) + '</div><h2 class="section-title">Your life</h2>' + LD.life.lifeTiles(st);
+    var prev = 0, cards = '', study = S.isOn('areas', LD.areaById.study);
     C.groups.forEach(function (g) {
       var now = isToday && hr >= prev && hr < g.until; prev = g.until;
-      if (g.id === 'day') cards += moveCard(date, isToday);
+      if (g.id === 'day') cards += moveCard(date, isToday) + (isToday && study ? LD.life.focusPanel() : '');
       cards += groupCard(g, date, now, isToday);
     });
-    return welcome + (isToday ? LD.more.welcomeBack(st) + LD.more.recapBanner() : '') + hero(st, date, isToday) + '<div class="cards flow">' + (isToday ? lastNight(date) : '') + cards + choreCard(date) + taskCard(date) + (S.state.settings.ui.checkin ? LD.more.feelCard(date) : '') + (isToday ? LD.more.questsCard() : '') + '</div>' +
+    return top + '<div class="cards flow">' + (isToday ? lastNight(date) : '') + cards + choreCard(date) + taskCard(date) + (S.state.settings.ui.checkin ? LD.more.feelCard(date) : '') + (isToday ? LD.more.questsCard() : '') + '</div>' +
+      '<h2 class="section-title">Your life</h2>' + LD.life.lifeTiles(st) +
       '<h2 class="section-title">How it is going</h2><div class="cards">' + weekSection(date) + canopyCard(st) + '</div>';
   }
 
@@ -406,7 +418,7 @@
       extraTiles = tile('Chores done, last 28 days', String(n), ready ? ready + ' ready now' : 'Nothing waiting');
       bottom = choreBlocks(a, function (c) { return (c.area || 'upkeep') === 'upkeep'; });
     }
-    return areaHead(a, st) + '<div class="tiles">' + genericTiles(a) + extraTiles + '</div><div class="cards">' + top + habitGridCard(a) + trendCard(a) + ratesCard(a) + LD.more.sectionCharts(a) + bottom + notesCard(a) + '</div>';
+    return areaHead(a, st) + '<div class="tiles">' + genericTiles(a) + extraTiles + '</div><div class="cards">' + top + LD.life.areaExtras(a) + habitGridCard(a) + trendCard(a) + ratesCard(a) + LD.more.sectionCharts(a) + bottom + notesCard(a) + '</div>';
   }
 
   /* ================= JOURNEY ================= */
@@ -510,7 +522,7 @@
       check('Animations and celebrations', 'Moving plants and falling leaves, XP pop-ups and the level-up screen.', 'fx') +
       '<p class="hint">Plants, decorations, the season and the sky are on the <a href="#/grove">Grove page</a>.</p></section>';
 
-    var sections = '<section class="card"><header><h3>' + icon('leaf') + ' Sections</h3></header><p class="sub">Switch a section on when you are ready for it. Turning one off hides it and keeps its history.</p>' +
+    var sections = '<section class="card" id="sections"><header><h3>' + icon('leaf') + ' Sections</h3></header><p class="sub">Switch a section on when you are ready for it. Turning one off hides it and keeps its history.</p>' +
       C.areas.map(function (a) { return '<label class="sw"><span class="nm">' + a.name + '<small>' + esc(a.blurb || '') + '</small></span>' + toggle('areas', a, a.name) + '</label>'; }).join('') + '</section>';
 
     var all = S.allHabits();
@@ -540,23 +552,24 @@
 
     var rewards = '<section class="card"><header><h3>' + icon('star') + ' Rewards</h3></header><p class="sub">How much XP things are worth. Changing these re-scores your history too.</p><div class="fields">' +
       fld('Each habit tick', 'xp', 'tick', 'number', S.xp('tick'), 'min="1" max="100"') + fld('Full workout', 'xp', 'workoutFull', 'number', S.xp('workoutFull'), 'min="1" max="200"') +
-      fld('10-minute workout', 'xp', 'workoutMin', 'number', S.xp('workoutMin'), 'min="1" max="200"') + '</div></section>';
+      fld('10-minute workout', 'xp', 'workoutMin', 'number', S.xp('workoutMin'), 'min="1" max="200"') +
+      fld('Each tracker filled in', 'xp', 'track', 'number', S.xp('track'), 'min="0" max="50"') + fld('Finishing an Easy day', 'xp', 'easyDone', 'number', S.xp('easyDone'), 'min="0" max="200"') + '</div></section>';
 
     var data = '<section class="card"><header><h3>Your data</h3></header><p class="sub">Saved in this browser on this device. Download a backup now and then.</p><div class="btnrow">' +
       '<button class="btn" data-act="export">Download backup</button><label class="btn" style="cursor:pointer">Restore backup<input type="file" accept="application/json,.json" data-import hidden></label>' +
       (S.state.demo ? '<button class="btn primary" data-act="demo-clear">Clear demo data</button>' : '<button class="btn ghost" data-act="demo-load">Show demo data</button>') +
       '<button class="btn danger" data-act="reset">Erase everything</button></div>' + LD.more.safetyCopies() + '</section>';
-    return '<h2 class="section-title" style="margin-top:4px">Settings</h2><div class="cards flow wide">' + targets + look + sections + habits + chores + day + LD.more.remindersCard() + rewards + syncCard() + data + '</div>' +
+    return '<h2 class="section-title" style="margin-top:4px">Settings</h2><div class="cards flow wide">' + targets + look + sections + habits + LD.life.settingsCards() + chores + day + LD.more.remindersCard() + rewards + syncCard() + data + '</div>' +
       '<p class="version">' + esc(S.name()) + ' version ' + esc(C.version) + '</p>';
   }
   /* choose what grows for each section (shown on the Grove page) */
   function plantsCard(st) {
-    return '<section class="card"><header><h3>' + icon('tree') + ' Plants</h3></header><p class="sub">Choose what grows for each section. The picture shows it fully grown.</p>' +
+    return '<section class="card"><header><h3>' + icon('tree') + ' Plants</h3></header><p class="sub">Choose what grows for each section. The picture shows it fully grown. More kinds are in the <a href="#/shop">shop</a>.</p>' +
       S.areas().map(function (a) {
         var cur = S.plantOf(a), stage = G.stage(G.level(st.areaXP[a.id] || 0, C.xp.areaBase));
         return '<div class="plantrow">' + P.single(cur, 5, 68) + '<div class="nm"><b>' + a.name + '</b><small>Growth stage ' + (stage + 1) + ' of 6 so far</small>' +
           '<select data-plant="' + a.id + '" aria-label="Plant for ' + a.name + '" data-key="pl-' + a.id + '">' +
-          P.list.map(function (o) { return '<option value="' + o[0] + '"' + (o[0] === cur ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></div></div>';
+          P.list.filter(function (o) { return o[0] === cur || LD.life.plantOK(o[0]); }).map(function (o) { return '<option value="' + o[0] + '"' + (o[0] === cur ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></div></div>';
       }).join('') + '</section>';
   }
   function ago(ts) {
@@ -605,7 +618,7 @@
         var L = G.level(st.areaXP[a.id] || 0, C.xp.areaBase);
         return { id: a.id, name: a.name, plant: S.plantOf(a), stage: G.stage(L), level: L };
       });
-      P.decor.forEach(function (d) { if (st.level >= d.level && hidden[d.id] !== false) shown[d.id] = true; });
+      P.decor.forEach(function (d) { if (S.owns(d.id) && hidden[d.id] !== false) shown[d.id] = true; });   /* bought, or kept from before the shop */
       Array.prototype.forEach.call(scenes, function (sc) {
         var mode = sc.dataset.mode || 'hero', only = sc.dataset.area;
         sc.innerHTML = P.scene(Math.max(300, Math.floor(sc.clientWidth)), sc.clientHeight || 270, {
@@ -616,6 +629,8 @@
       });
       view.grew = null;
     }
+    /* wide timelines open at today, with older days off to the left */
+    Array.prototype.forEach.call(document.querySelectorAll('.scrollx'), function (x) { x.scrollLeft = x.scrollWidth; });
   }
   /* the sky to show: the owner's fixed choice, or by the clock */
   function phaseNow(live) { return live ? 'auto' : 'day'; }   /* 'auto' means the owner's Sky setting: the real sky, or a fixed one */
@@ -631,13 +646,14 @@
     $app.parentNode.insertBefore(el, $app);
   }
   function draw() {
-    var r = route(), st = G.compute(), a = LD.areaById[r], html;
+    var r = route(), st = G.compute(), a = LD.areaById[r], html, sub = r.split('/');
+    LD.life.migrate(st);   /* once: things already earned by level stay yours when the shop opens */
     var ae = document.activeElement, key = ae && ae.dataset ? ae.dataset.key : null;
     charts = [];
     $nav.innerHTML = nav(a && !S.isOn('areas', a) ? '' : r, st);
     var extra = LD.pages[r];
     if (r === 'journey') html = journey(st);
-    else if (r === 'settings') html = settings(st);
+    else if (sub[0] === 'settings') html = settings(st);   /* settings/easy and the like open at that card */
     else if (extra) html = extra(st);
     else if (a && S.isOn('areas', a)) html = areaPage(a, st);
     else html = home(st);
@@ -645,7 +661,9 @@
     var season = P.seasons[P.seasonNow(S.state.settings.ui.season, S.state.settings.ui.hemi)];   /* the season tints the whole page */
     document.body.style.setProperty('--accent', season.accent);
     document.body.style.setProperty('--accent2', season.accent2);
-    $app.innerHTML = banner() + html;
+    /* every page but the dashboard has a way back to it */
+    var back = r && r !== '' ? '<a class="back" href="#/">' + icon('home') + ' Dashboard</a>' : '';
+    $app.innerHTML = banner() + back + html;
     mount();
     $tip.hidden = true;
     if (view.pop) {   /* the box that was just ticked gives a small bounce */
@@ -654,7 +672,8 @@
       view.pop = null;
     }
     if (key) { var el = $app.querySelector('[data-key="' + key + '"]'); if (el) el.focus({ preventScroll: true }); }
-    document.title = ({ journey: 'Journey', settings: 'Settings', grove: 'Grove', week: 'Week in review', stats: 'Stats' }[r] || (a && S.isOn('areas', a) ? a.name : 'Today')) + ' · ' + S.name();
+    var gt = sub[0] === 'g' ? C.groups.filter(function (g) { return g.id === sub[1]; })[0] : null;
+    document.title = ({ journey: 'Journey', settings: 'Settings', grove: 'Grove', week: 'Week in review', stats: 'Stats', focus: 'Focus', shop: 'Bank and shop' }[sub[0]] || (gt && gt.name) || (a && S.isOn('areas', a) ? a.name : 'Today')) + ' · ' + S.name();
   }
 
   /* ---------------- effects ---------------- */
@@ -671,9 +690,8 @@
     var old = $fx.querySelector('.levelup'); if (old) old.remove();
     var el = document.createElement('div'), r = G.rank(L), isNew = C.ranks.some(function (x) { return x.level === L; });
     el.className = 'levelup';
-    var found = P.decor.filter(function (d) { return d.level === L; })[0];
     el.innerHTML = '<div class="lu"><p class="eyebrow">Level up</p><div class="badge">' + L + '</div><h2>' + (isNew ? 'You are now a ' + esc(r.name) : 'Level ' + L) + '</h2><p>' + (isNew ? 'A new rank on the trail.' : esc(r.name) + ', and climbing.') + '</p>' +
-      (found ? '<div class="found">' + P.decorIcon(found.id, 64) + '<span>New in your grove<b>' + found.name + '</b></span></div>' : '') + '<small>Click anywhere to carry on</small></div>';
+      '<p class="lubank">' + icon('coin') + ' ' + num(G.compute().bank) + ' XP in the bank to spend</p>' + '<small>Click anywhere to carry on</small></div>';
     el.addEventListener('click', function () { el.remove(); });
     $fx.appendChild(el);
     setTimeout(function () { el.remove(); }, 6000);
@@ -852,7 +870,11 @@
 
   var rt;
   window.addEventListener('resize', function () { clearTimeout(rt); rt = setTimeout(mount, 150); });
-  window.addEventListener('hashchange', function () { render(); window.scrollTo(0, 0); });
+  window.addEventListener('hashchange', function () {
+    render();
+    var anchor = route().split('/')[0] === 'settings' && document.getElementById(route().split('/')[1] || '-');
+    if (anchor) anchor.scrollIntoView({ block: 'start' }); else window.scrollTo(0, 0);
+  });
 
   /* sync hooks: redraw when data arrives, unless the owner is in the middle of typing */
   function typing() { var t = document.activeElement && document.activeElement.tagName; return t === 'INPUT' || t === 'TEXTAREA' || t === 'SELECT'; }
@@ -872,7 +894,7 @@
 
   /* helpers that pages-more.js and extras.js use */
   LD.ui = { icon: icon, tile: tile, chart: chart, chartCard: chartCard, tableView: tableView, legend: legend, xpBar: xpBar, txt: txt, fmtTime: fmtTime, shift: shift,
-            num: num, toast: toast, render: render, act: act, view: view, phaseNow: phaseNow, copyText: copyText, plantsCard: plantsCard };
+            num: num, toast: toast, render: render, act: act, view: view, phaseNow: phaseNow, copyText: copyText, plantsCard: plantsCard, tickRow: tickRow };
 
   window.addEventListener('error', function (e) { if (e.filename && e.filename.indexOf('/js/') >= 0) crash(e.error || e.message); });
   /* On the published site, keep a copy of the app on the device so it opens without a connection (see sw.js). */

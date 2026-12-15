@@ -549,3 +549,150 @@ form.sw.edit .btnrow { flex-basis: 100%; }
 @media (prefers-reduced-motion: reduce) {
   * { animation-duration: .01ms !important; transition: none !important; }
 }
+
+/* ================= Grove 2: dashboard, trackers, Easy day, focus, bank and shop ================= */
+/* the slim top bar */
+.navin .sp { flex: 1; }
+.navin { gap: 8px; }
+.nb { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 10px; color: var(--muted); text-decoration: none; flex: none; }
+.nb:hover { color: var(--text); background: var(--surface); }
+.nb.on { color: var(--text); background: var(--surface2); box-shadow: inset 0 -2px 0 var(--accent); }
+.nb .ic { width: 20px; height: 20px; }
+.bankchip { display: flex; align-items: center; gap: 6px; text-decoration: none; padding: 6px 10px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); font-size: 13px; white-space: nowrap; }
+.bankchip .ic { width: 16px; height: 16px; color: #e8b84a; }
+.bankchip b { color: #f0d48a; font-variant-numeric: tabular-nums; }
+.bankchip.on, .lvchip.on { border-color: var(--line2); background: var(--surface2); }
+.easysw { display: flex; align-items: center; gap: 8px; padding: 5px 11px 5px 5px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); font-size: 13px; color: var(--text2); white-space: nowrap; }
+.easysw .knob { width: 30px; height: 18px; border-radius: 9px; background: var(--surface2); border: 1px solid var(--line2); position: relative; flex: none; transition: background .15s; }
+.easysw .knob::after { content: ""; position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 50%; background: var(--muted); transition: left .15s, background .15s; }
+.easysw.on { border-color: var(--accent2); color: var(--text); background: color-mix(in srgb, var(--accent2) 16%, var(--surface)); }
+.easysw.on .knob { background: var(--accent2); border-color: var(--accent2); }
+.easysw.on .knob::after { left: 14px; background: #fff; }
+.back { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); text-decoration: none; font-size: 14px; margin: 0 0 12px 2px; }
+.back:hover { color: var(--text); }
+.back .ic { width: 16px; height: 16px; }
+
+/* card titles that open a page */
+.card h3 a.hlink { display: inline-flex; align-items: center; gap: 8px; text-decoration: none; color: inherit; }
+.card h3 a.hlink:hover, .card h3 a.hlink:focus-visible { color: var(--accent); }
+.card h3 .chev { color: var(--muted); font: 400 20px/1 var(--sans); margin-left: 2px; transition: transform .15s; }
+.card h3 a.hlink:hover .chev { transform: translateX(3px); color: var(--accent); }
+
+/* trackers on a card */
+.trks { display: grid; gap: 6px; margin-top: 8px; }
+.trk { display: flex; align-items: center; gap: 10px; padding: 7px 10px; border-radius: 11px; background: var(--bg2); border: 1px dashed var(--line); min-height: 46px; }
+.trk.set { border-style: solid; border-color: color-mix(in srgb, var(--accent2) 40%, var(--line)); }
+.trk .tn { flex: 1; min-width: 0; font-size: 14px; }
+.trk .tn small { display: block; color: var(--muted); font-size: 11.5px; }
+.trk .dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+.scl { display: flex; gap: 4px; }
+.scl .sv { width: 32px; height: 32px; border-radius: 8px; border: 1px solid var(--line2); background: var(--surface); font-size: 13px; color: var(--text2); padding: 0; }
+.scl .sv.on { background: var(--accent2); border-color: var(--accent2); color: var(--accent-ink); font-weight: 700; }
+.cnt { display: flex; align-items: center; gap: 6px; }
+.cnt button { width: 34px; height: 34px; border-radius: 9px; border: 1px solid var(--line2); background: var(--surface); font-size: 18px; line-height: 1; padding: 0; }
+.cnt button:disabled { opacity: .35; cursor: default; }
+.cnt b { min-width: 34px; text-align: center; font-variant-numeric: tabular-nums; }
+.cnt b small { color: var(--muted); font-weight: 400; font-size: 11px; }
+.tin { display: flex; align-items: center; gap: 6px; }
+.tin input { width: 92px; padding: 6px 8px; font-size: 15px; }
+.tin input[type=time] { width: 112px; }
+.tin i { font-style: normal; color: var(--muted); font-size: 13px; }
+
+/* Easy day */
+.easycard { border-color: color-mix(in srgb, var(--accent2) 45%, var(--line)); }
+.ticks.big .tick { min-height: 56px; font-size: 16px; }
+.easycard .btnrow { margin-top: 14px; flex-wrap: wrap; }
+a.btn { text-decoration: none; display: inline-flex; align-items: center; }
+
+/* one tile per part of life */
+.lifegrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 12px; }
+.lifetile { display: flex; gap: 12px; align-items: center; padding: 10px 12px; border-radius: 14px; border: 1px solid var(--line); background: var(--grain), linear-gradient(180deg, var(--surface), #152419);
+  text-decoration: none; color: var(--text); box-shadow: inset 3px 0 0 var(--c, var(--accent2)); transition: border-color .15s, transform .15s; }
+.lifetile:hover, .lifetile:focus-visible { border-color: var(--line2); transform: translateY(-1px); }
+.lifetile .lp { width: 54px; height: 54px; flex: none; display: grid; place-items: center; border-radius: 12px; background: #132519; overflow: hidden; }
+.lifetile .lt { display: grid; gap: 2px; min-width: 0; }
+.lifetile b { font: 600 16px var(--serif); }
+.lifetile small { color: var(--muted); font-size: 12.5px; }
+.lifetile .tl2 { color: var(--text2); font-size: 12px; }
+.lifetile .spark { display: block; margin-top: 3px; }
+.lifetile.shop { --c: #e8b84a; }
+.lifetile .coin .ic { width: 28px; height: 28px; color: #e8b84a; }
+.lifetile.add { --c: var(--line2); border-style: dashed; }
+.lifetile.add .lp { font: 300 30px var(--sans); color: var(--muted); }
+
+/* timelines wider than the screen scroll sideways */
+.scrollx { overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: thin; padding-bottom: 4px; }
+.chartpick { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--muted); margin: -4px 0 8px; }
+.chartpick select { width: auto; padding: 5px 8px; font-size: 13px; }
+
+/* focus sessions */
+.focuscard .fwrap { display: flex; gap: 14px; align-items: center; }
+.fplant { flex: none; border-radius: 14px; background: radial-gradient(circle at 50% 70%, #1d3a26, #122318); }
+.fplant svg { display: block; }
+.fplant.grow svg { animation: grew 1.6s cubic-bezier(.2, 1.3, .4, 1); transform-origin: 50% 92%; }
+.fmeta { flex: 1; min-width: 0; display: grid; gap: 6px; justify-items: start; }
+.fbig { font: 600 34px var(--serif); font-variant-numeric: tabular-nums; letter-spacing: .02em; }
+.fmeta .meter { width: 100%; --c: #d55181; }
+.focuscard.ready .fbig { color: var(--accent); }
+.focuscard .chips { margin: 8px 0; }
+.focuscard .btnrow { margin-top: 6px; }
+button.chip, label.chip { padding: 7px 13px; cursor: pointer; color: var(--text2); background: var(--bg2); border-color: var(--line2); }
+button.chip.on, label.chip.on { color: var(--text); background: color-mix(in srgb, var(--accent2) 26%, var(--bg2)); border-color: var(--accent2); }
+.chip.pl { padding: 2px 6px; }
+.chip.pl svg { display: block; }
+label.chip input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.chips.wrap { gap: 6px; }
+.shelf { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 10px; }
+.jar { display: grid; justify-items: center; gap: 1px; padding: 8px 4px; border-radius: 12px; background: var(--bg2); border: 1px solid var(--line); }
+.jar b { font: 600 18px var(--serif); color: var(--accent); }
+.jar small { color: var(--muted); font-size: 12px; }
+
+/* bank and shop */
+.bankfig { display: flex; align-items: center; gap: 14px; margin-bottom: 10px; }
+.bankfig .ic { width: 44px; height: 44px; color: #e8b84a; stroke-width: 1.4; }
+.bankfig b { display: block; font: 600 36px/1.1 var(--serif); color: #f0d48a; font-variant-numeric: tabular-nums; }
+.bankfig span { color: var(--muted); font-size: 13px; }
+.tiles.in { margin: 12px 0 0; }
+.shoplist { display: grid; gap: 6px; }
+.shoprow { display: grid; grid-template-columns: 1fr auto auto; gap: 10px; align-items: center; padding: 8px 10px; border-radius: 11px; background: var(--bg2); border: 1px solid var(--line); }
+.shoprow .nm small { display: block; color: var(--muted); font-size: 12px; }
+.shoprow .pr { color: #f0d48a; font-variant-numeric: tabular-nums; font-size: 14px; }
+.owned { display: inline-flex; align-items: center; gap: 4px; color: var(--accent); font-size: 13px; }
+.owned .ic { width: 15px; height: 15px; }
+.need { color: var(--muted); font-size: 12px; }
+.shopgrid .decor { gap: 5px; }
+.shopgrid .decoricon, .shopgrid .plantsolo { opacity: 1; filter: none; }
+.lubank { display: flex; align-items: center; justify-content: center; gap: 6px; color: #f0d48a; margin-top: 10px; }
+.lubank .ic { width: 18px; height: 18px; }
+
+/* settings rows for trackers and treats */
+.card > .row { display: flex; align-items: center; gap: 8px; padding: 7px 2px; border-bottom: 1px solid var(--line); font-size: 14px; }
+.card > .row .nm { flex: 1; min-width: 0; }
+.card > .row small { display: block; color: var(--muted); font-size: 12px; }
+.card > .row select { width: auto; padding: 5px 8px; font-size: 13px; }
+.card > .row input[type=number] { width: 90px; padding: 5px 8px; font-size: 14px; }
+.card > .row input.tg { appearance: none; width: 40px; height: 22px; border-radius: 11px; background: var(--surface2); border: 1px solid var(--line2); position: relative; flex: none; cursor: pointer; }
+.card > .row input.tg::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: var(--muted); transition: left .15s; }
+.card > .row input.tg:checked { background: var(--accent2); border-color: var(--accent2); }
+.card > .row input.tg:checked::after { left: 20px; background: #fff; }
+
+@media (max-width: 760px) {
+  .brand span { display: none; }
+  .navin { gap: 6px; padding: 0 10px; }
+  .navin .lvchip .mini { display: none; }
+  .nb { width: 34px; height: 34px; }
+  .easysw { padding: 4px 9px 4px 4px; font-size: 12px; }
+  .lifegrid { grid-template-columns: 1fr; }
+  .focuscard .fwrap { flex-direction: column; align-items: stretch; }
+  .focuscard .fplant { align-self: center; }
+  .fbig { font-size: 30px; }
+  .scl .sv { width: 30px; height: 32px; }
+  .trk { flex-wrap: wrap; }
+  .trk .tn { flex-basis: 50%; }
+}
+@media (max-width: 400px) {
+  .navin .bankchip .ic { display: none; }
+  .navin .brand { display: none; }   /* the dashboard is one tap away from every page through its back link */
+}
+.shopgrid { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }
+.focuscard.span2 .fmeta { max-width: 460px; }

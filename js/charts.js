@@ -86,7 +86,7 @@
       var live = o.series.filter(function (sr) { return sr.values[i] > 0; });
       var rows = live.map(function (sr) { return [num(sr.values[i]) + (o.unit || ''), sr.name, sr.color]; });
       rows.push([num(tot[i]) + (o.unit || ''), 'Total']);
-      s += '<g class="col" tabindex="0" data-tip="' + tip(o.tips[i], tot[i] ? rows : [['Nothing logged', '']]) + '">' +
+      s += '<g class="col" tabindex="0" data-tip="' + tip((o.tips || o.labels)[i], tot[i] ? rows : [['Nothing logged', '']]) + '">' +
            '<rect class="hit" x="' + f(m.l + i * band) + '" y="' + m.t + '" width="' + f(band) + '" height="' + ph + '"/>';
       var acc = 0;
       live.forEach(function (sr, j) {
@@ -318,5 +318,113 @@
            '<circle class="dot mark" cx="' + f(d2[0]) + '" cy="' + f(d2[1]) + '" r="4.5" fill="' + o.color + '"/></g>';
     }
     return s + '</svg>';
+  };
+
+  /* ---------------- more chart forms (Grove 2) ---------------- */
+  /* a clock time from minutes after midnight (values past 1440 are after midnight) */
+  var clock = CH.clock = function (m) {
+    if (m == null) return '–';
+    m = ((Math.round(m) % 1440) + 1440) % 1440;
+    var h = Math.floor(m / 60), mm = m % 60;
+    return (((h + 11) % 12) + 1) + (mm ? ':' + (mm < 10 ? '0' : '') + mm : '') + (h < 12 ? ' am' : ' pm');
+  };
+
+  /* Time of day: one row per item, a dot for each day at the time it happened, and a tick at the typical time.
+     o: rows[{label, pts[{m, d}]}], from, to (minutes), color, name */
+  CH.times = function (w, o) {
+    var labW = Math.round(Math.min(170, Math.max(90, w * 0.3))), rowH = 30, top = 22, pw = w - labW - 12, h = top + o.rows.length * rowH + 6;
+    var span = o.to - o.from, X = function (m) { return labW + (Math.max(o.from, Math.min(o.to, m)) - o.from) / span * pw; };
+    var s = open(w, h, o.name), maxCh = Math.floor(labW / 6.3), stepH = [60, 120, 180, 240, 360].filter(function (st) { return pw * st / span >= 46; })[0] || 360;   /* labels at least 46px apart */
+    for (var t = Math.ceil(o.from / stepH) * stepH; t <= o.to; t += stepH) {
+      s += '<line class="gl" x1="' + f(X(t)) + '" x2="' + f(X(t)) + '" y1="' + (top - 6) + '" y2="' + (h - 4) + '"/>' +
+           '<text class="ax" x="' + f(X(t)) + '" y="12" text-anchor="middle">' + clock(t) + '</text>';
+    }
+    o.rows.forEach(function (r, ri) {
+      var y = top + ri * rowH + rowH / 2, lab = r.label.length > maxCh ? r.label.slice(0, maxCh - 1) + '…' : r.label;
+      s += '<text class="rowl" x="0" y="' + (y + 4) + '"><title>' + esc(r.label) + '</title>' + esc(lab) + '</text>' +
+           '<line class="bl" x1="' + labW + '" x2="' + (labW + pw) + '" y1="' + y + '" y2="' + y + '"/>';
+      r.pts.forEach(function (p) {
+        s += '<g class="pt" tabindex="0" data-tip="' + tip(D.fmt(p.d), [[clock(p.m), r.label, o.color]]) + '"><circle class="hit" cx="' + f(X(p.m)) + '" cy="' + y + '" r="9"/>' +
+             '<circle class="mark" cx="' + f(X(p.m)) + '" cy="' + y + '" r="4" fill="' + o.color + '" fill-opacity=".45"/></g>';
+      });
+      if (r.pts.length >= 3) {   /* the middle time: half the days were earlier, half later */
+        var ms = r.pts.map(function (p) { return p.m; }).sort(function (a, b) { return a - b; }), med = ms[Math.floor(ms.length / 2)];
+        s += '<line x1="' + f(X(med)) + '" x2="' + f(X(med)) + '" y1="' + (y - 9) + '" y2="' + (y + 9) + '" stroke="var(--text)" stroke-width="2" stroke-linecap="round"><title>Usually about ' + clock(med) + '</title></line>';
+      }
+    });
+    return s + '</svg>';
+  };
+
+  /* Horizontal bars, one per row, value at the end. o: rows[{label, v, note}], max, color, fmt, name */
+  CH.hbars = function (w, o) {
+    var labW = Math.round(Math.min(190, Math.max(96, w * 0.36))), rowH = 26, top = 4, valW = 54, pw = w - labW - valW;
+    var max = o.max || Math.max.apply(null, o.rows.map(function (r) { return r.v || 0; }).concat([1])), fmt = o.fmt || num, maxCh = Math.floor(labW / 6.3);
+    var h = top + o.rows.length * rowH + 4, s = open(w, h, o.name);
+    o.rows.forEach(function (r, i) {
+      var y = top + i * rowH, bw = Math.max(r.v ? 2 : 0, (r.v || 0) / max * pw), lab = r.label.length > maxCh ? r.label.slice(0, maxCh - 1) + '…' : r.label;
+      s += '<g class="col" tabindex="0" data-tip="' + tip(r.label, [[fmt(r.v || 0), r.note || o.name, r.color || o.color]]) + '"><rect class="hit" x="0" y="' + y + '" width="' + w + '" height="' + rowH + '"/>' +
+           '<text class="rowl" x="0" y="' + (y + rowH / 2 + 4) + '"><title>' + esc(r.label) + '</title>' + esc(lab) + '</text>' +
+           '<rect x="' + labW + '" y="' + (y + 6) + '" width="' + f(pw) + '" height="' + (rowH - 12) + '" rx="3" fill="' + CH.ramp[0] + '"/>' +
+           '<rect x="' + labW + '" y="' + (y + 6) + '" width="' + f(bw) + '" height="' + (rowH - 12) + '" rx="3" fill="' + (r.color || o.color) + '"/>' +
+           '<text class="endl" x="' + (w - 2) + '" y="' + (y + rowH / 2 + 4) + '" text-anchor="end">' + esc(fmt(r.v || 0)) + '</text></g>';
+    });
+    return s + '</svg>';
+  };
+
+  /* Ring of shares with the total in the middle. Legend is added by the caller. o: slices[{name, v, color}], unit, name */
+  CH.donut = function (w, o) {
+    var size = Math.min(w, 220), cx = w / 2, cy = size / 2, R = size / 2 - 6, r0 = R * 0.62, tot = 0, a = -Math.PI / 2, s = open(w, size, o.name);
+    o.slices.forEach(function (x) { tot += x.v || 0; });
+    if (!tot) return s + '<circle cx="' + cx + '" cy="' + cy + '" r="' + f((R + r0) / 2) + '" fill="none" stroke="' + CH.ramp[0] + '" stroke-width="' + f(R - r0) + '"/></svg>';
+    o.slices.forEach(function (x) {
+      if (!x.v) return;
+      var da = x.v / tot * Math.PI * 2, a2 = a + da - (o.slices.length > 1 ? 0.025 : 0), big = da > Math.PI ? 1 : 0;
+      if (da >= Math.PI * 2 - 0.001) a2 = a + Math.PI * 2 - 0.0001;
+      var p = function (ang, rr) { return f(cx + Math.cos(ang) * rr) + ' ' + f(cy + Math.sin(ang) * rr); };
+      s += '<path class="mark" tabindex="0" data-tip="' + tip(x.name, [[num(x.v) + (o.unit || ''), Math.round(x.v / tot * 100) + '% of the total', x.color]]) + '" d="M' + p(a, R) + 'A' + R + ' ' + R + ' 0 ' + big + ' 1 ' + p(a2, R) +
+           'L' + p(a2, r0) + 'A' + f(r0) + ' ' + f(r0) + ' 0 ' + big + ' 0 ' + p(a, r0) + 'Z" fill="' + x.color + '"/>';
+      a += da;
+    });
+    return s + '<text class="ringb" x="' + cx + '" y="' + (cy + 4) + '" text-anchor="middle">' + esc(num(tot)) + '</text>' +
+      '<text class="rings" x="' + cx + '" y="' + (cy + 20) + '" text-anchor="middle">' + esc(o.total || 'in all') + '</text></svg>';
+  };
+
+  /* Values that are clock times (wake-up, bedtime): a dot per day and a line through the 7-day average.
+     The axis spans the times used, rounded out to the hour. o: values[] (minutes or null), labels[], tips[], color, goal (minutes), name */
+  CH.clockline = function (w, o) {
+    var h = o.height || 200, m = { l: 58, r: 14, t: 16, b: 24 }, pw = w - m.l - m.r, ph = h - m.t - m.b, n = o.values.length;
+    var vs = o.values.filter(function (v) { return v != null; }).concat(o.goal != null ? [o.goal] : []);
+    var lo = vs.length ? Math.floor(Math.min.apply(null, vs) / 60) * 60 : 360, hi = vs.length ? Math.ceil(Math.max.apply(null, vs) / 60) * 60 : 600;
+    if (hi - lo < 120) { lo -= 60; hi += 60; }
+    var X = function (i) { return m.l + (n === 1 ? pw / 2 : pw * i / (n - 1)); }, Y = function (v) { return m.t + (v - lo) / (hi - lo) * ph; };   /* earlier is higher */
+    var s = open(w, h, o.name), stepM = (hi - lo) > 360 ? 120 : 60, i;
+    for (var t = lo; t <= hi; t += stepM) s += '<line class="' + (t === hi ? 'bl' : 'gl') + '" x1="' + m.l + '" x2="' + (m.l + pw) + '" y1="' + f(Y(t)) + '" y2="' + f(Y(t)) + '"/><text class="ax" x="' + (m.l - 6) + '" y="' + f(Y(t) + 3.5) + '" text-anchor="end">' + clock(t) + '</text>';
+    if (o.goal != null) s += goalLine(m, pw, Y(o.goal), o.goalLabel || 'Aim');
+    var d = '';
+    for (i = 0; i < n; i++) {
+      var win = o.values.slice(Math.max(0, i - 6), i + 1).filter(function (v) { return v != null; });
+      if (win.length >= 2) d += (d ? 'L' : 'M') + f(X(i)) + ' ' + f(Y(win.reduce(function (a, b) { return a + b; }, 0) / win.length));
+    }
+    if (d) s += '<path d="' + d + '" fill="none" stroke="' + o.color + '" stroke-width="2" stroke-opacity=".8" stroke-linejoin="round"/>';
+    var band = n > 1 ? pw / (n - 1) : pw;
+    for (i = 0; i < n; i++) {
+      var v = o.values[i], hx = Math.max(m.l, X(i) - band / 2), hw = Math.min(m.l + pw, X(i) + band / 2) - hx;
+      s += '<g class="col" tabindex="0" data-tip="' + tip(o.tips ? o.tips[i] : o.labels[i], [v == null ? ['No entry', o.name] : [clock(v), o.name, o.color]]) + '"><rect class="hit" x="' + f(hx) + '" y="' + m.t + '" width="' + f(Math.max(1, hw)) + '" height="' + ph + '"/>' +
+           (v != null ? '<circle class="mark" cx="' + f(X(i)) + '" cy="' + f(Y(v)) + '" r="3.6" fill="' + o.color + '" fill-opacity=".55"/>' : '') + '</g>';
+    }
+    return s + xLabels(m, ph, o.labels, X, pw) + '</svg>';
+  };
+
+  /* Scale answers (1 to 5) as a column of small squares per day, darker for higher. o: values[], labels[], tips[], color, lo, hi, name */
+  CH.scale = function (w, o) {
+    var n = o.values.length, m = { l: 46, r: 8, t: 8, b: 24 }, pw = w - m.l - m.r, cw = Math.max(3, Math.min(22, pw / n - 2)), step = pw / n, ch = 14, h = m.t + 5 * (ch + 3) + m.b, s = open(w, h, o.name), i, k;
+    for (k = 1; k <= 5; k++) s += '<text class="ax" x="' + (m.l - 6) + '" y="' + (m.t + (5 - k) * (ch + 3) + ch - 3) + '" text-anchor="end">' + (k === 5 ? esc(o.hi || '5') : k === 1 ? esc(o.lo || '1') : k) + '</text>';
+    for (i = 0; i < n; i++) {
+      var v = o.values[i], x = m.l + i * step + (step - cw) / 2;
+      s += '<g class="col" tabindex="0" data-tip="' + tip(o.tips ? o.tips[i] : o.labels[i], [v == null ? ['No entry', o.name] : [v + ' of 5', o.name, o.color]]) + '"><rect class="hit" x="' + f(m.l + i * step) + '" y="0" width="' + f(step) + '" height="' + h + '"/>';
+      for (k = 1; k <= 5; k++) s += '<rect x="' + f(x) + '" y="' + (m.t + (5 - k) * (ch + 3)) + '" width="' + f(cw) + '" height="' + ch + '" rx="2" fill="' + (v != null && k <= v ? o.color : CH.ramp[0]) + '"' + (v != null && k <= v ? ' fill-opacity="' + f(0.35 + 0.13 * v) + '"' : '') + '/>';
+      s += '</g>';
+    }
+    return s + xLabels(m, 5 * (ch + 3), o.labels, function (j) { return m.l + j * step + step / 2; }, pw) + '</svg>';
   };
 })();

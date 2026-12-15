@@ -142,7 +142,12 @@
     { id: 'arch',        name: 'Stone arch',      level: 10, at: 1,    layer: 'edge', dx: -0.12 },
     { id: 'owl',         name: 'Owl',             level: 12, at: 0,    layer: 'front', dx: 0.22 },
     { id: 'treehouse',   name: 'Treehouse',       level: 14, at: 0.5,  layer: 'edge' },
-    { id: 'deer',        name: 'Deer',            level: 16, at: 0.75, layer: 'edge' }
+    { id: 'deer',        name: 'Deer',            level: 16, at: 0.75, layer: 'edge' },
+    /* bought in the shop only (the ones above were also given free by level before the shop opened) */
+    { id: 'path',        name: 'Garden path',     at: 0.75, layer: 'front', dy: 9 },
+    { id: 'flowers',     name: 'Flower bed',      at: 0,    layer: 'back', dx: 0.06 },
+    { id: 'lights',      name: 'String lights',   at: 0.25, layer: 'edge' },
+    { id: 'hammock',     name: 'Hammock',         at: 0,    layer: 'edge' }
   ];
 
   /* each returns [markup, glows] where glows are [x, y, radius] lights shown at dusk and night */
@@ -240,13 +245,52 @@
         '<path d="M14.5 -40l-2.6 -4.2 3.6 1.6z" fill="#8a5f3c"/><circle cx="20" cy="-38.6" r=".8" fill="#22180e"/><ellipse cx="-13" cy="-21" rx="2.4" ry="3" fill="#f3e9d8"/>' +
         '<path d="M16 -41q-2 -7 -6 -9M17.5 -41q1 -7 6 -9M13 -47l-3 -1M21 -47l3 -2" stroke="#7a5235" stroke-width="1.1" fill="none" stroke-linecap="round"/>' +
         '<circle cx="-4" cy="-22" r="1" fill="#d9b48c"/><circle cx="2" cy="-19" r="1" fill="#d9b48c"/><circle cx="-8" cy="-18" r=".9" fill="#d9b48c"/>', []];
+    },
+    /* a trodden earth path winding in from the front edge, edged with a few stones and moss */
+    path: function () {
+      var out = '<path d="M-30 30C-20 19 -6 15 -8 7C-10 0 -2 -5 7 -8L14 -8C7 -5 3 -1 5 5C8 14 2 22 10 30Z" fill="#7d6244"/>' +
+        '<path d="M-24 28C-15 19 -3 15 -4 8C-5 2 1 -3 8 -6" stroke="#a3845d" stroke-width="2.2" fill="none" opacity=".55" stroke-linecap="round"/>' +
+        '<path d="M-2 26C2 19 5 13 3 7" stroke="#5d4630" stroke-width="1.3" fill="none" opacity=".6" stroke-linecap="round"/>';
+      [[-26, 22, 4], [-13, 13, 3.4], [-13, 4, 2.6], [12, 22, 4.2], [11, 11, 3], [9, 1, 2.4], [-5, -5, 2], [15, -7, 1.8]].forEach(function (s) {
+        out += '<ellipse cx="' + s[0] + '" cy="' + s[1] + '" rx="' + s[2] + '" ry="' + f(s[2] * 0.55) + '" fill="#727d73"/><ellipse cx="' + (s[0] - 0.6) + '" cy="' + f(s[1] - s[2] * 0.25) + '" rx="' + f(s[2] * 0.6) + '" ry="' + f(s[2] * 0.25) + '" fill="#5d8a3c"/>';
+      });
+      return [out, []];
+    },
+    /* a raised bed of cottage flowers: yellow, white, violet and blue */
+    flowers: function () {
+      var out = '<path d="M-26 0Q-25 -7 -18 -8H18Q25 -7 26 0Z" fill="#3b2e22"/><path d="M-26 0H26" stroke="#5a4230" stroke-width="2"/>', r = rng(77), heads = { '#f4c531': '', '#f3efe2': '', '#a98bdc': '', '#6f8fe0': '' }, stems = '', lv = '';
+      for (var i = 0; i < 16; i++) {
+        var x = -21 + i * 2.8 + (r() - 0.5) * 2, hh = 9 + r() * 12, cols = Object.keys(heads), c = cols[Math.floor(r() * cols.length)];
+        stems += 'M' + f(x) + ' -7q' + f((r() - 0.5) * 3) + ' ' + f(-hh / 2) + ' ' + f((r() - 0.5) * 2) + ' ' + f(-hh);
+        heads[c] += '<circle cx="' + f(x) + '" cy="' + f(-7 - hh) + '" r="' + f(1.6 + r() * 1.2) + '"/>';
+        if (i % 3 === 0) lv += leaf(x, -8 - hh * 0.3, 5, 1.8, r() < 0.5 ? 200 : -20, '#4f8a3a');
+      }
+      out += '<path d="' + stems + '" stroke="#4f8a3a" stroke-width=".9" fill="none"/>' + lv;
+      for (var col in heads) out += '<g fill="' + col + '">' + heads[col] + '</g>';
+      return [out + '<g fill="#e8b84a">' + '<circle cx="-12" cy="-19" r=".7"/><circle cx="6" cy="-23" r=".7"/></g>', []];
+    },
+    /* lights strung between two posts; they glow at dusk and night */
+    lights: function (c) {
+      var out = '<path d="M-34 0V-40M34 0V-40" stroke="#4a3525" stroke-width="2.4" stroke-linecap="round"/><path d="M-34 -39Q0 -18 34 -39" stroke="#2a1f16" stroke-width=".9" fill="none"/>', glows = [];
+      for (var i = 1; i < 10; i++) {
+        var t = i / 10, x = -34 + 68 * t, y = (1 - t) * (1 - t) * -39 + 2 * (1 - t) * t * -18 + t * t * -39;
+        out += '<ellipse cx="' + f(x) + '" cy="' + f(y + 2.2) + '" rx="1.5" ry="2" fill="' + (c.lit ? ['#ffe9a6', '#ffd27a', '#fff3cf'][i % 3] : '#e3dcc0') + '"/>';
+        glows.push([x, y + 2, 13]);
+      }
+      return [out, glows];
+    },
+    /* a striped hammock slung between two posts */
+    hammock: function () {
+      return ['<path d="M-30 0L-27 -40M30 0L27 -40" stroke="#5a4230" stroke-width="3.2" stroke-linecap="round"/><path d="M-27 -36L-21 -27M27 -36L21 -27" stroke="#8a6a4c" stroke-width=".9"/>' +
+        '<path d="M-21 -27Q0 -6 21 -27Q0 -15 -21 -27Z" fill="#d8b878"/><path d="M-16 -22Q0 -8 16 -22" stroke="#b5533c" stroke-width="2" fill="none" opacity=".8"/><path d="M-19 -25Q0 -9 19 -25" stroke="#4f7fae" stroke-width="1.2" fill="none" opacity=".7"/>' +
+        '<ellipse cx="-8" cy="-19" rx="5" ry="2.4" fill="#f1e7d2" transform="rotate(-12 -8 -19)"/>', []];
     }
   };
   /* a small picture of one decoration, for the Grove page */
   P.decorIcon = function (id, size) {
     var d = DECOR[id];
     if (!d) return '<svg class="decoricon" viewBox="-30 -46 60 52" width="' + size + '" height="' + size + '" aria-hidden="true"><path d="M-9 -22q-6 -8 -7 0q1 6 7 0q6 -8 7 0q-1 6 -7 0" fill="#f4c531"/><path d="M8 -12q-5 -7 -6 0q1 5 6 0q5 -7 6 0q-1 5 -6 0" fill="#7c9df0"/></svg>';
-    var vb = id === 'treehouse' ? '-60 -122 120 128' : id === 'arch' ? '-40 -76 80 82' : (id === 'pond' || id === 'planter' || id === 'bench' || id === 'campfire') ? '-40 -46 80 56' : '-30 -50 60 56';
+    var vb = id === 'treehouse' ? '-60 -122 120 128' : id === 'arch' ? '-40 -76 80 82' : id === 'path' ? '-36 -14 72 48' : (id === 'pond' || id === 'planter' || id === 'bench' || id === 'campfire' || id === 'lights' || id === 'hammock' || id === 'flowers') ? '-40 -46 80 56' : '-30 -50 60 56';
     return '<svg class="decoricon" viewBox="' + vb + '" width="' + size + '" height="' + size + '" aria-hidden="true"><defs>' + P.defs + '</defs>' +
       d({ lit: false, sky: '#e3f0be' }, SEASON.summer)[0] + '</svg>';
   };
@@ -264,13 +308,15 @@
      lightX is where the sun or moon is, so each tree is lit on the side that faces it (null = no light).
      c: { pine, pineLit, round, roundLit, trunk, hill, snow } */
   function forest(w, base, hmin, hmax, step, r, c, S, detail, lightX) {
-    var dark = '', lit = '', trunks = '', crowns = '', hi = '', extra = '';
+    /* broken colour: neighbouring trees take one of a few nearby greens, as a painter mixes them, instead of one flat tone */
+    var dark = ['', ''], lit = '', trunks = '', crowns = ['', '', ''], hi = '', extra = '', ti = 0;
     for (var x = -step; x < w + step; x += step * (0.62 + r() * 0.7)) {
       var hh = hmin + r() * (hmax - hmin), sg = lightX == null ? 0 : lightX < x ? -1 : 1;
+      ti++;
       if (detail && r() < 0.27) {
         var cr = hh * 0.3, cy = base - hh * 0.6, tw = Math.max(1.2, hh * 0.035);
         trunks += 'M' + f(x - tw) + ' ' + base + 'V' + f(cy) + 'H' + f(x + tw) + 'V' + base + 'Z';
-        [[0, 0, 1], [-0.72, 0.38, 0.7], [0.72, 0.34, 0.72], [0.05, -0.55, 0.62]].forEach(function (k) { crowns += '<circle cx="' + f(x + k[0] * cr) + '" cy="' + f(cy + k[1] * cr) + '" r="' + f(k[2] * cr) + '"/>'; });
+        [[0, 0, 1], [-0.72, 0.38, 0.7], [0.72, 0.34, 0.72], [0.05, -0.55, 0.62]].forEach(function (k) { crowns[ti % 3] += '<circle cx="' + f(x + k[0] * cr) + '" cy="' + f(cy + k[1] * cr) + '" r="' + f(k[2] * cr) + '"/>'; });
         if (detail > 1 && sg) [[0.32, -0.38, 0.5], [-0.36, -0.12, 0.32], [0.62, 0.22, 0.3]].forEach(function (k) { hi += '<circle cx="' + f(x + sg * k[0] * cr) + '" cy="' + f(cy + k[1] * cr) + '" r="' + f(k[2] * cr) + '"/>'; });
         if (S.blossom && detail > 1) for (var b = 0; b < 6; b++) extra += '<circle cx="' + f(x + (r() - 0.5) * cr * 2.2) + '" cy="' + f(cy + (r() - 0.6) * cr * 1.3) + '" r="' + f(1.1 + r() * 0.9) + '" fill="' + S.blossom + '" opacity=".8"/>';
         if (S.snow) extra += '<path d="M' + f(x - cr * 0.8) + ' ' + f(cy - cr * 0.6) + 'Q' + f(x) + ' ' + f(cy - cr * 1.75) + ' ' + f(x + cr * 0.8) + ' ' + f(cy - cr * 0.6) + 'Q' + f(x) + ' ' + f(cy - cr * 1.0) + ' ' + f(x - cr * 0.8) + ' ' + f(cy - cr * 0.6) + 'Z" fill="' + c.snow + '" opacity=".88"/>';
@@ -279,14 +325,14 @@
         trunks += 'M' + f(x - 1.3) + ' ' + base + 'V' + f(base - hh * 0.2) + 'H' + f(x + 1.3) + 'V' + base + 'Z';
         for (var t = 0; t < tiers; t++) {
           var yb = base - (tiers > 1 ? hh * 0.1 + t * seg * 0.8 : 0), yt = t === tiers - 1 ? base - hh : yb - seg * 1.55, tw2 = ww * (1 - t / (tiers + 0.35)), ym = yb - (yb - yt) * 0.42;
-          dark += 'M' + f(x - tw2 / 2) + ' ' + f(yb) + 'Q' + f(x - tw2 * 0.14) + ' ' + f(ym) + ' ' + f(x) + ' ' + f(yt) + 'Q' + f(x + tw2 * 0.14) + ' ' + f(ym) + ' ' + f(x + tw2 / 2) + ' ' + f(yb) + 'Q' + f(x) + ' ' + f(yb + (yb - yt) * 0.1) + ' ' + f(x - tw2 / 2) + ' ' + f(yb) + 'Z';
+          dark[ti % 2] += 'M' + f(x - tw2 / 2) + ' ' + f(yb) + 'Q' + f(x - tw2 * 0.14) + ' ' + f(ym) + ' ' + f(x) + ' ' + f(yt) + 'Q' + f(x + tw2 * 0.14) + ' ' + f(ym) + ' ' + f(x + tw2 / 2) + ' ' + f(yb) + 'Q' + f(x) + ' ' + f(yb + (yb - yt) * 0.1) + ' ' + f(x - tw2 / 2) + ' ' + f(yb) + 'Z';
           if (detail > 1 && sg) lit += 'M' + f(x + sg * tw2 / 2) + ' ' + f(yb) + 'Q' + f(x + sg * tw2 * 0.14) + ' ' + f(ym) + ' ' + f(x) + ' ' + f(yt) + 'L' + f(x + sg * tw2 * 0.07) + ' ' + f(yb + (yb - yt) * 0.05) + 'Z';
         }
         if (S.snow) extra += '<path d="M' + f(x - ww * 0.17) + ' ' + f(base - hh * 0.7) + 'Q' + f(x - ww * 0.04) + ' ' + f(base - hh * 0.86) + ' ' + f(x) + ' ' + f(base - hh) + 'Q' + f(x + ww * 0.04) + ' ' + f(base - hh * 0.86) + ' ' + f(x + ww * 0.17) + ' ' + f(base - hh * 0.7) + 'Q' + f(x) + ' ' + f(base - hh * 0.62) + ' ' + f(x - ww * 0.17) + ' ' + f(base - hh * 0.7) + 'Z" fill="' + c.snow + '" opacity=".88"/>';
       }
     }
-    return '<rect x="0" y="' + (base - 1) + '" width="' + w + '" height="700" fill="' + c.hill + '"/><path d="' + trunks + '" fill="' + c.trunk + '"/><path d="' + dark + '" fill="' + c.pine + '"/>' +
-      (lit ? '<path d="' + lit + '" fill="' + c.pineLit + '" opacity=".55"/>' : '') + '<g fill="' + c.round + '">' + crowns + '</g>' + (hi ? '<g fill="' + c.roundLit + '" opacity=".6">' + hi + '</g>' : '') + extra;
+    return '<rect x="0" y="' + (base - 1) + '" width="' + w + '" height="700" fill="' + c.hill + '"/><path d="' + trunks + '" fill="' + c.trunk + '"/><path d="' + dark[0] + '" fill="' + c.pine + '"/><path d="' + dark[1] + '" fill="' + mix(c.pine, c.round, 0.2) + '"/>' +
+      (lit ? '<path d="' + lit + '" fill="' + c.pineLit + '" opacity=".55"/>' : '') + '<g fill="' + c.round + '">' + crowns[0] + '</g><g fill="' + mix(c.round, c.roundLit, 0.3) + '">' + crowns[1] + '</g><g fill="' + mix(c.round, '#07130e', 0.2) + '">' + crowns[2] + '</g>' + (hi ? '<g fill="' + c.roundLit + '" opacity=".6">' + hi + '</g>' : '') + extra;
   }
   /* a cumulus cloud: a row of puffs, larger in the middle, sitting on a flat base and shaded from top to bottom */
   function cloudSVG(r, s, top, bottom, id) {
@@ -353,27 +399,43 @@
 
     /* the lines everything hangs from: far, middle and near forest, the horizon, and the top of the usable sky */
     var fb = gy - (o.big ? 122 : o.banner ? 58 : 74), mb = gy - (o.big ? 72 : o.banner ? 38 : 44), nb = gy - (o.big ? 28 : 20), hz = fb - 2, top = o.banner ? 14 : narrow ? 64 : 30;
-    var up = function (alt) { return hz - Math.max(-8, alt) / 90 * (hz - top); };
+    /* heights are measured from the ridge line, so a sun that has just risen sits on the mountains instead of behind them */
+    var hzS = hz - (o.big ? 120 : o.banner ? 30 : 64) * 0.5, up = function (alt) { return hzS - Math.max(-8, alt) / 90 * (hzS - top); };
     var sunUp = sky.sun.alt > -1, sx = w * (0.07 + 0.86 * sky.sun.x), sy = up(sky.sun.alt);
     var mx = sky.moon ? w * (0.07 + 0.86 * sky.moon.x) : 0, my = sky.moon ? up(sky.moon.alt) : 0;
     var lightX = sunUp ? sx : phase === 'night' && sky.moon ? mx : null;
     var sunCol = sky.sun.alt < 14 ? mix('#ffab62', ph.sun, Math.max(0, sky.sun.alt) / 14) : ph.sun;
 
-    /* 1. sky: the sun sits where it really is, low and orange near the horizon, and the moon shows its real phase */
-    var a = svgOpen('s-sky') + '<defs><linearGradient id="sky-' + phase + '" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="' + ph.sky[0] + '"/><stop offset=".6" stop-color="' + mix(ph.sky[0], ph.sky[1], 0.55) + '"/><stop offset="1" stop-color="' + ph.sky[1] + '"/></linearGradient>' +
+    /* Painted edges: the mountains and tree rows pass through a gentle displacement, so outlines wobble like a brush
+       or cut paper instead of being machine-smooth. blot is a faint watercolour unevenness laid over everything.
+       Both are static filters, worked out once when the picture is drawn; nothing in the SVG animates. */
+    var ROUGH = '<filter id="rough" x="-2%" y="-8%" width="104%" height="116%"><feTurbulence type="fractalNoise" baseFrequency=".045 .03" numOctaves="2" seed="4" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="' + (o.banner ? 3 : 5) + '" xChannelSelector="R" yChannelSelector="G"/></filter>' +
+      '<filter id="rough2" x="-2%" y="-8%" width="104%" height="116%"><feTurbulence type="fractalNoise" baseFrequency=".06 .04" numOctaves="2" seed="7" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="3" xChannelSelector="R" yChannelSelector="G"/></filter>' +
+      '<filter id="blot" x="0" y="0" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency=".005 .011" numOctaves="3" seed="11"/><feColorMatrix values="0 0 0 0 .03  0 0 0 0 .08  0 0 0 0 .05  .9 0 0 0 -.32"/></filter>';
+    var low = Math.max(0, 1 - Math.max(0, sky.sun.alt) / 28);   /* 1 with the sun on the horizon, 0 once it is high */
+
+    /* 1. sky: the sun sits where it really is, low and orange near the horizon, and the moon shows its real phase.
+       The sun is a small soft-edged disc in a halo, and it warms the sky around it, more so when it is low. */
+    var a = svgOpen('s-sky') + '<defs>' + ROUGH + '<linearGradient id="sky-' + phase + '" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="' + ph.sky[0] + '"/><stop offset=".6" stop-color="' + mix(ph.sky[0], ph.sky[1], 0.55) + '"/><stop offset="1" stop-color="' + ph.sky[1] + '"/></linearGradient>' +
+      '<radialGradient id="sdisc"><stop offset="0" stop-color="#fffdf2"/><stop offset=".5" stop-color="' + mix('#fffdf2', sunCol, 0.45) + '"/><stop offset=".86" stop-color="' + sunCol + '"/><stop offset="1" stop-color="' + sunCol + '" stop-opacity="0"/></radialGradient>' +
+      '<radialGradient id="wash"><stop offset="0" stop-color="' + sunCol + '" stop-opacity=".72"/><stop offset=".4" stop-color="' + sunCol + '" stop-opacity=".26"/><stop offset="1" stop-color="' + sunCol + '" stop-opacity="0"/></radialGradient>' +
       '<radialGradient id="glow"><stop offset="0" stop-color="' + sunCol + '" stop-opacity=".46"/><stop offset="1" stop-color="' + sunCol + '" stop-opacity="0"/></radialGradient>' +
       '<radialGradient id="mglow"><stop offset="0" stop-color="#e9edd8" stop-opacity=".6"/><stop offset="1" stop-color="#e9edd8" stop-opacity="0"/></radialGradient></defs>' +
       '<rect width="' + w + '" height="' + h + '" fill="url(#sky-' + phase + ')"/>';
     if (phase === 'night') for (i = 0; i < Math.round(w / 14); i++) a += '<circle cx="' + f(r() * w) + '" cy="' + f(r() * hz * 0.9) + '" r="' + f(0.5 + r() * 0.8) + '" fill="#e9edd8" opacity="' + f(0.3 + r() * 0.6) + '"/>';
     if (sky.sun.alt > -9 && sky.sun.alt < 14) a += '<ellipse cx="' + f(sx) + '" cy="' + f(hz + 4) + '" rx="' + f(w * 0.3) + '" ry="' + f((hz - top) * 0.5) + '" fill="url(#glow)" opacity=".5"/>';
-    if (sunUp) a += '<circle cx="' + f(sx) + '" cy="' + f(sy) + '" r="' + (o.banner ? 50 : 70) + '" fill="url(#glow)"/><circle cx="' + f(sx) + '" cy="' + f(sy) + '" r="10.5" fill="' + sunCol + '"/>';
+    if (sky.sun.alt > -10) a += '<ellipse cx="' + f(sx) + '" cy="' + f(Math.max(sy, top)) + '" rx="' + f(w * (0.42 + 0.25 * low)) + '" ry="' + f((hz - top) * (0.9 + 0.5 * low)) + '" fill="url(#wash)" opacity="' + f(0.22 + 0.7 * low) + '"/>';
+    if (sunUp) a += '<circle cx="' + f(sx) + '" cy="' + f(sy) + '" r="' + (o.banner ? 64 : 92) + '" fill="url(#glow)" opacity=".55"/><circle cx="' + f(sx) + '" cy="' + f(sy) + '" r="' + (o.banner ? 22 : 27) + '" fill="url(#glow)"/>' +
+      '<circle cx="' + f(sx) + '" cy="' + f(sy) + '" r="' + f(11.5 + 2 * low) + '" fill="url(#sdisc)"/>';
     if (sky.moon) {
       var night = phase === 'night', mlit = (1 - Math.cos(2 * Math.PI * sky.moon.p)) / 2;
       a += (night ? '<circle cx="' + f(mx) + '" cy="' + f(my) + '" r="54" fill="url(#mglow)" opacity="' + f(0.25 + 0.5 * mlit) + '"/>' : '') +
         '<g opacity="' + (phase === 'day' ? 0.5 : night ? 1 : 0.8) + '">' + moonShape(mx, my, 12, sky.moon.p, sky.south, '#eef0df', night ? mix(ph.sky[0], '#ffffff', 0.12) : null) + '</g>';
     }
-    a += ridge(w, fb + 6, o.big ? 120 : 64, rng(5), shade(mix(mix(S.pine, ph.haze, 0.62), ph.sky[1], 0.22)), 6) +
-         ridge(w, fb + 10, o.big ? 74 : 40, rng(9), shade(mix(mix(S.pine, ph.haze, 0.44), ph.sky[1], 0.1)), 9);
+    a += '<g filter="url(#rough)">' + ridge(w, fb + 6, o.big ? 120 : 64, rng(5), shade(mix(mix(S.pine, ph.haze, 0.62), ph.sky[1], 0.22)), 6) +
+         ridge(w, fb + 10, o.big ? 74 : 40, rng(9), shade(mix(mix(S.pine, ph.haze, 0.44), ph.sky[1], 0.1)), 9) + '</g>';
+    /* light pooling in the valley below the sun */
+    if (sky.sun.alt > -8) a += '<ellipse cx="' + f(sx) + '" cy="' + f(fb) + '" rx="' + f(w * 0.3) + '" ry="' + f(26 + 30 * low) + '" fill="url(#wash)" opacity="' + f(0.2 + 0.35 * low) + '"/>';
     html += a + '</svg>';
 
     /* 2. clouds: big ones high up, small ones far off near the horizon, lit from above by day and from below at dusk */
@@ -395,16 +457,16 @@
                hill: mix(p, S.snow ? shade('#c6d5da') : p, 0.5), snow: mix(snow, ph.haze, hazeT * 0.5) };
     };
     var g1 = shade(S.ground[0]), g2 = shade(S.ground[1]), g3 = shade(S.ground[2]), near = layer(0.03, 0.38), cTop = nb + 6, water = shade(mix(S.water, ph.sky[1], 0.16));
-    var b = svgOpen('s-forest') + '<defs>' + P.defs +
+    var b = svgOpen('s-forest') + '<defs>' + P.defs + ROUGH +
       '<radialGradient id="lamp"><stop offset="0" stop-color="#ffdf8a" stop-opacity=".8"/><stop offset="1" stop-color="#ffdf8a" stop-opacity="0"/></radialGradient>' +
       '<linearGradient id="mist" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="' + ph.haze + '" stop-opacity="0"/><stop offset="1" stop-color="' + mix(ph.haze, '#ffffff', 0.12) + '" stop-opacity=".3"/></linearGradient>' +
       '<linearGradient id="shd" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#04100a" stop-opacity="0"/><stop offset="1" stop-color="#04100a" stop-opacity=".5"/></linearGradient>' +
       '<linearGradient id="ray" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="' + sunCol + '" stop-opacity=".15"/><stop offset="1" stop-color="' + sunCol + '" stop-opacity="0"/></linearGradient>' +
       '<linearGradient id="crk" gradientUnits="userSpaceOnUse" x1="0" y1="' + cTop + '" x2="0" y2="' + gy + '"><stop offset="0" stop-color="' + mix(water, near.pine, 0.55) + '"/><stop offset="1" stop-color="' + mix(water, '#ffffff', 0.05) + '"/></linearGradient>' +
       '<radialGradient id="clr" gradientUnits="userSpaceOnUse" cx="' + f(lightX == null ? w / 2 : lightX) + '" cy="' + gy + '" r="' + f(w * 0.5) + '"><stop offset="0" stop-color="' + mix(g1, ph.sun, lit ? 0.07 : 0.17) + '"/><stop offset="1" stop-color="' + g1 + '"/></radialGradient></defs>';
-    b += forest(w, fb, o.big ? 24 : 16, o.big ? 52 : 34, o.big ? 15 : 11, rng(11), layer(0.5, 0.06), S, 0, lightX) +
+    b += '<g filter="url(#rough)">' + forest(w, fb, o.big ? 24 : 16, o.big ? 52 : 34, o.big ? 15 : 11, rng(11), layer(0.5, 0.06), S, 0, lightX) +
          '<rect x="0" y="' + (fb - 30) + '" width="' + w + '" height="' + (mb - fb + 34) + '" fill="url(#mist)"/>' +
-         forest(w, mb, o.big ? 44 : 28, o.big ? 86 : 56, o.big ? 26 : 19, rng(21), layer(0.24, 0.2), S, 1, lightX);
+         forest(w, mb, o.big ? 44 : 28, o.big ? 86 : 56, o.big ? 26 : 19, rng(21), layer(0.24, 0.2), S, 1, lightX) + '</g>';
     if (sunUp && sy < fb + 2 - (o.big ? 120 : 64)) {   /* shafts of light, only once the sun has cleared the mountains */
       [[-0.26, 0.035], [-0.09, 0.02], [0.08, 0.03], [0.27, 0.04]].forEach(function (ry) {
         var bx = sx + ry[0] * w;
@@ -412,7 +474,7 @@
       });
     }
     b += '<rect x="0" y="' + (mb - 28) + '" width="' + w + '" height="' + (nb - mb + 30) + '" fill="url(#mist)" opacity=".55"/>' +
-         forest(w, nb, o.big ? 70 : 44, o.big ? 150 : 92, o.big ? 46 : 34, rng(31), near, S, 2, lightX);
+         '<g filter="url(#rough2)">' + forest(w, nb, o.big ? 70 : 44, o.big ? 150 : 92, o.big ? 46 : 34, rng(31), near, S, 2, lightX) + '</g>';
 
     /* where things stand: one slot per plant, gaps between them for everything else */
     var items = o.items || [], n = items.length || 1, k = Math.max(0.6, Math.min(1.15, w / (n * 150)));
@@ -458,10 +520,11 @@
     b += back;
     /* grass, flowers and small finds, kept clear of the plants and decorations */
     var clear = function (px) { return slots.every(function (s2) { return Math.abs(s2 - px) > 46 * k; }) && taken.every(function (t2) { return Math.abs(t2 - px) > 34 * k; }); };
-    var tufts = '', fl = '', litter = '', finds = '', fcol = ['#f3e9a8', '#ffffff', '#c9a7ee', '#f6d98a'];
+    var tufts = '', tufts2 = '', fl = '', litter = '', finds = '', fcol = ['#f3e9a8', '#ffffff', '#c9a7ee', '#f6d98a'];
     for (x = 8; x < w; x += 11 + r() * 24) {
       var th = 5 + r() * 7, ty = gy + 2 + r() * 5;
-      tufts += 'M' + f(x) + ' ' + f(ty) + 'l-3 ' + f(-th) + 'M' + f(x) + ' ' + f(ty) + 'l0 ' + f(-th - 2) + 'M' + f(x) + ' ' + f(ty) + 'l3.5 ' + f(-th + 1);
+      var blade = 'M' + f(x) + ' ' + f(ty) + 'q-.6 ' + f(-th * 0.6) + ' -3.6 ' + f(-th) + 'M' + f(x) + ' ' + f(ty) + 'q.8 ' + f(-th * 0.6) + ' .2 ' + f(-th - 2.4) + 'M' + f(x) + ' ' + f(ty) + 'q1 ' + f(-th * 0.5) + ' 4.2 ' + f(-th + 1);
+      if (tufts.length > tufts2.length * 1.6) tufts2 += blade; else tufts += blade;   /* curved blades in two greens */
       if (!S.snow && r() < (o.season === 'spring' ? 0.7 : 0.4)) fl += '<circle cx="' + f(x + 6) + '" cy="' + f(ty - 2 - r() * 4) + '" r="1.5" fill="' + fcol[Math.floor(r() * fcol.length)] + '" opacity=".9"/>';
       if (o.season === 'autumn' && r() < 0.6) litter += leaf(x + 3, ty + 1 + r() * 3, 5, 2, r() * 360, ['#d9822b', '#c9552a', '#e8b45a'][Math.floor(r() * 3)]);
     }
@@ -473,7 +536,7 @@
       else if (kind < 0.8) { for (var q = -2; q <= 2; q++) finds += leaf(x, fy, 9 + r() * 5, 2.4, -90 + q * 27, q % 2 ? shade(S.grass) : shade(mix(S.grass, '#1c4526', 0.35))); }
       else finds += '<ellipse cx="' + f(x) + '" cy="' + f(fy) + '" rx="7" ry="3.2" fill="' + shade('#66736a') + '"/><ellipse cx="' + f(x - 1) + '" cy="' + f(fy - 1.2) + '" rx="4.6" ry="1.6" fill="' + shade('#5d8a3c') + '"/>';
     }
-    b += '<path d="' + tufts + '" stroke="' + shade(S.grass) + '" stroke-width="1.4" stroke-linecap="round" fill="none" opacity=".85"/>' + fl + litter + finds;
+    b += '<path d="' + tufts + '" stroke="' + shade(S.grass) + '" stroke-width="1.4" stroke-linecap="round" fill="none" opacity=".85"/><path d="' + tufts2 + '" stroke="' + shade(mix(S.grass, '#e8f0c0', 0.22)) + '" stroke-width="1.2" stroke-linecap="round" fill="none" opacity=".8"/>' + fl + litter + finds;
     var stagger = function (idx) { return o.banner ? 0 : idx % 2 ? 5 : 0; };   /* alternate plants stand a little nearer, so they do not line up */
     items.forEach(function (it, idx) { b += '<ellipse cx="' + f(slots[idx]) + '" cy="' + (gy + 3 + stagger(idx)) + '" rx="' + f(34 * k) + '" ry="' + f(4.6 * k) + '" fill="#081209" opacity=".42"/>'; });
     b += front + glow;
@@ -503,7 +566,7 @@
     /* 6. the frame: trunks at the edges, leaves hanging in from the top corners, foliage in the bottom corners */
     var cols = [mix('#0d2416', '#06100c', 1 - dim), mix('#17381f', '#06100c', 1 - dim), mix('#234f2c', '#06100c', 1 - dim), mix('#2f6a3a', '#06100c', 1 - dim)];
     if (o.season === 'autumn') cols[3] = mix('#8a5a22', '#06100c', 1 - dim);
-    var c = svgOpen('s-frame') + '<defs>' + P.defs + '</defs>', span = Math.min(w * 0.34, 330), depth = o.banner ? 34 : o.big ? 78 : 58, tw = narrow ? 7 : Math.max(12, Math.min(40, w * 0.036)), bark = mix('#17100a', '#050806', 1 - dim);
+    var c = svgOpen('s-frame') + '<defs>' + P.defs + ROUGH + '</defs><rect width="' + w + '" height="' + h + '" filter="url(#blot)" opacity="' + f(0.35 * dim + 0.15) + '"/>', span = Math.min(w * 0.34, 330), depth = o.banner ? 34 : o.big ? 78 : 58, tw = narrow ? 7 : Math.max(12, Math.min(40, w * 0.036)), bark = mix('#17100a', '#050806', 1 - dim);
     if (!o.banner) c += edgeTrunk(w, h, 0, tw, rng(51), bark) + edgeTrunk(w, h, 1, tw * 0.8, rng(52), bark);
     if (show.owl && perch) {   /* the owl sits on a branch reaching out from the left trunk */
       var oy = h * 0.47, ox = tw * 0.6;

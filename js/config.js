@@ -14,7 +14,7 @@ window.LD = window.LD || {};
 LD.config = {
   appName: 'Grove',
   /* Shown at the bottom of Settings so it is easy to tell which version a device is running. Change it with every publish. */
-  version: '16 November 2026, c',
+  version: '15 December 2026, a',
   /* Where the published copy lives. Used for the link inside phone reminders. */
   siteUrl: 'https://stubadger.github.io/grove/',
 
@@ -41,6 +41,9 @@ LD.config = {
     task: 10,
     comeback: 30,      // bonus on the first day back after three or more days away
     checkin: 5,        // each of the two daily check-in taps (energy, mood)
+    track: 3,          // each tracker filled in for a day (water, wake time and so on)
+    focusPerMin: 0.75, // a harvested focus session: 60 minutes earns 45 XP
+    easyDone: 15,      // bonus for finishing the bare minimum on an Easy day
     base: 50,          // overall level curve: XP to reach level L = base*(L-1)*L
     areaBase: 20       // skill level curve
   },
@@ -59,12 +62,23 @@ LD.config = {
       blurb: 'Meals you like, ready before you are hungry, with the rich stuff measured.' },
     { id: 'upkeep', name: 'Upkeep',   icon: 'home',  plant: 'mushroom', color: '#c98500', on: true,
       blurb: 'Hygiene and chores. Chores appear when they are due and never pile up.' },
-    { id: 'study',  name: 'Study',    icon: 'book',  plant: 'bluebell', color: '#d55181', on: false,
-      blurb: 'Short focused blocks.' },
+    { id: 'study',  name: 'Study',    icon: 'book',  plant: 'bluebell', color: '#d55181', on: true,
+      blurb: 'Focus sessions: a plant grows while you work, and you harvest it at the end.' },
     { id: 'craft',  name: 'Hobbies',  icon: 'star',  plant: 'foxglove', color: '#008300', on: false,
       blurb: 'Time on the things you do for their own sake.' },
     { id: 'tasks',  name: 'Tasks',    icon: 'list',  plant: 'reed',     color: '#9085e9', on: false, kind: 'tasks',
-      blurb: 'Up to three things that matter today.' }
+      blurb: 'Up to three things that matter today.' },
+    /* more of life, switched off until wanted. Charts that stack sections show the six biggest and group the rest. */
+    { id: 'mind',   name: 'Mind',     icon: 'cloud', plant: 'fern',     color: '#2aa9bc', on: false,
+      blurb: 'Quiet minutes, time outside and how stressed you feel.' },
+    { id: 'health', name: 'Health',   icon: 'heart', plant: 'berry',    color: '#e5606f', on: false,
+      blurb: 'Tablets, water, weight and the basics of looking after your body.' },
+    { id: 'social', name: 'People',   icon: 'people', plant: 'bluebell', color: '#b88ce8', on: false,
+      blurb: 'Friends and family: a message, a call, time together.' },
+    { id: 'money',  name: 'Money',    icon: 'coin',  plant: 'mushroom', color: '#8fb339', on: false,
+      blurb: 'Knowing what went out, without judging it.' },
+    { id: 'work',   name: 'Work',     icon: 'brief', plant: 'pine',     color: '#7f9cc6', on: false,
+      blurb: 'One small step a day on work, study plans or the job hunt.' }
   ],
 
   // Cards on the Today page, in order.
@@ -92,8 +106,59 @@ LD.config = {
     { id: 'shower',   area: 'upkeep', group: 'evening', text: 'Shower' },
     { id: 'teeth_pm', area: 'upkeep', group: 'evening', text: 'Brush teeth and floss' },
     { id: 'screens',  area: 'sleep',  group: 'evening', text: 'Screens down by {screens}', late: true },
-    { id: 'bed',      area: 'sleep',  group: 'evening', text: 'In bed by {bed}',           late: true }
+    { id: 'bed',      area: 'sleep',  group: 'evening', text: 'In bed by {bed}',           late: true },
+
+    /* habits for the extra sections; they show once their section is switched on */
+    { id: 'tablets',  area: 'health', group: 'morning', text: 'Take tablets' },
+    { id: 'calm',     area: 'mind',   group: 'day',     text: 'Five quiet minutes: breathe, stretch or sit' },
+    { id: 'outside',  area: 'mind',   group: 'day',     text: 'Time outside, away from screens' },
+    { id: 'reachout', area: 'social', group: 'day',     text: 'Message or call someone' },
+    { id: 'jobstep',  area: 'work',   group: 'day',     text: 'One small step on work or the job hunt' },
+    { id: 'spendchk', area: 'money',  group: 'evening', text: 'Glance at what I spent today' }
   ],
+
+  /* ---------------- Easy day ----------------
+     The habits that make the bare minimum, used when the Easy day switch is on. Changeable in Settings. */
+  minimum: ['teeth_am', 'shower', 'teeth_pm'],
+
+  /* ---------------- Trackers ----------------
+     Measurements beyond a tick. Each shows on a card on Today (group) and gets a chart on that card's page.
+     kind: scale (1 to 5 taps) | count (+ and -) | number (typed) | time (a clock time)
+     area: the section it counts towards (it is hidden while that section is off). on: shown by default. */
+  trackers: [
+    { id: 'wake',     group: 'morning', area: 'sleep',  kind: 'time',   text: 'Woke up at', on: true },
+    { id: 'sleepq',   group: 'morning', area: 'sleep',  kind: 'scale',  text: 'Sleep quality', lo: 'Rough', hi: 'Great', on: true },
+    { id: 'water',    group: 'day',     area: 'food',   kind: 'count',  text: 'Glasses of water', goal: 8, max: 20, on: true },
+    { id: 'coffee',   group: 'day',     area: 'sleep',  kind: 'count',  text: 'Coffee or energy drinks', max: 10, on: false },
+    { id: 'outsideM', group: 'day',     area: 'move',   kind: 'number', text: 'Minutes outside', unit: 'min', max: 600, step: 5, on: true },
+    { id: 'screen',   group: 'evening', area: 'sleep',  kind: 'number', text: 'Screen time', unit: 'hours', max: 24, step: 0.5, on: false },
+    { id: 'stress',   group: 'evening', area: 'upkeep', kind: 'scale',  text: 'Stress', lo: 'Calm', hi: 'Very', on: true },
+    { id: 'weight',   group: 'morning', area: 'health', kind: 'number', text: 'Weight', unit: 'kg', max: 300, step: 0.1, on: true },
+    { id: 'spent',    group: 'evening', area: 'money',  kind: 'number', text: 'Spent today', unit: '$', max: 10000, step: 1, on: true },
+    { id: 'people',   group: 'evening', area: 'social', kind: 'count',  text: 'People I talked to', max: 30, on: true }
+  ],
+
+  /* ---------------- The bank and shop ----------------
+     Every XP earned also goes into a bank. Spending it never lowers a level.
+     Treats are real-life rewards; the owner can change prices and add their own. */
+  treats: [
+    { id: 'takeaway', text: 'Takeaway dinner',            cost: 400 },
+    { id: 'cheat',    text: 'Cheat meal',                 cost: 250 },
+    { id: 'sweet',    text: 'Something sweet',            cost: 100 },
+    { id: 'gaming',   text: 'A long gaming session',      cost: 200 },
+    { id: 'movie',    text: 'Movie night',                cost: 200 },
+    { id: 'liein',    text: 'A lie-in, no alarm',         cost: 150 },
+    { id: 'gear',     text: 'Something new for the gym',  cost: 1500 }
+  ],
+  /* grove decorations and extra plant kinds, by price. Plants every section starts with are free. */
+  prices: {
+    stones: 60, path: 140, lantern: 120, flowers: 160, butterflies: 150, bench: 200, lights: 260, planter: 250, pond: 300,
+    beehive: 350, campfire: 400, hammock: 450, owl: 500, arch: 600, deer: 900, treehouse: 1200,
+    oak: 300, maple: 300, birch: 300, bamboo: 250, sunflower: 200
+  },
+
+  /* ---------------- Focus sessions (Study) ---------------- */
+  focus: { lengths: [25, 45, 60, 90], mins: 60, labels: ['Study', 'Reading', 'Course', 'Project'] },
 
   /* ---------------- Chores ----------------
      every: days between completions (clock restarts when ticked).
