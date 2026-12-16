@@ -189,7 +189,7 @@
         var r = G.areaDay(a.id, d), wo = a.id === 'move' && S.day(d).workout;
         done += r.done; of += r.of;
         return '<i class="wc' + (d === date ? ' today' : '') + (wo ? ' wo' : '') + '" style="--v:' + (r.pct || 0).toFixed(2) + ';--c:' + a.color + '" data-tip="' +
-          CH.tip(D.fmt(d), [[pct(r.pct || 0), a.name, a.color]].concat(wo ? [['Workout', wo.kind === 'full' ? 'full session' : '10 minutes']] : [])) + '"></i>';
+          CH.tip(D.fmt(d), [[LD.life.tasks(G.tasks(a.id, d) || 0), a.name, a.color]].concat(wo ? [['Workout', wo.kind === 'full' ? 'full session' : '10 minutes']] : [])) + '"></i>';
       }).join('');
       var sum = a.id === 'move' ? days.filter(function (d) { return S.day(d).workout; }).length + '/' + S.state.settings.workoutsPerWeek + ' sessions' : Math.round(done) + ' of ' + of;
       return '<a class="wkrow" href="#/' + a.id + '"><span class="nm"><i style="background:' + a.color + '"></i>' + a.name + '</span><span class="wkcells">' + cells + '</span><span class="sum">' + sum + '</span></a>';
@@ -202,9 +202,9 @@
     return chartCard(icon('tree') + ' The canopy', 'Every square is a day. It fills in as you go, and gaps are simply gaps.', function (w) {
       return CH.heat(w, { name: 'Daily completion calendar', end: today, weeks: Math.max(8, Math.min(26, Math.floor((w - 24) / 23))), get: function (d) {
         var v = G.dayPct(d), xp = (st.perDay[d] || { total: 0 }).total;
-        return { v: v, t: D.fmt(d), r: v == null ? [['Nothing logged', '']] : [[pct(v), 'of the day’s list', CH.ramp[3]], ['+' + xp + ' XP', '']] };
+        return { v: v, t: D.fmt(d), r: v == null ? [['Nothing logged', '']] : [[LD.life.tasks(G.tasks(null, d)), 'done', CH.ramp[3]], [pct(v), 'of the day’s list'], ['+' + xp + ' XP', '']] };
       } });
-    }, { head: ['Day', 'Done', 'XP'], rows: last.map(function (d) { var v = G.dayPct(d); return [D.fmt(d), v == null ? 'Nothing logged' : pct(v), String((st.perDay[d] || { total: 0 }).total)]; }) }, scale);
+    }, { head: ['Day', 'Tasks done', 'Share of list', 'XP'], rows: last.map(function (d) { var v = G.dayPct(d); return [D.fmt(d), v == null ? 'Nothing logged' : String(G.tasks(null, d)), v == null ? '–' : pct(v), String((st.perDay[d] || { total: 0 }).total)]; }) }, scale);
   }
   function home(st) {
     var today = D.today(), date = view.date && view.date <= today ? view.date : today, isToday = date === today, hr = D.hour();
@@ -243,21 +243,11 @@
       return { h: h, n: n, span: on.length, rate: on.length ? n / on.length : 0 };
     });
   }
-  function weekScore(a, ws) {
-    var today = D.today(), done = 0, of = 0, any = false;
-    D.range(D.add(ws, 6), 7).forEach(function (d) {
-      if (d > today || d < S.state.startDate) return;
-      var r = G.areaDay(a.id, d); done += r.done; of += r.of; any = true;
-    });
-    return any && of ? { done: done, of: of, pct: done / of } : null;
-  }
   function genericTiles(a) {
-    var ws = D.weekStart(D.today()), w = weekScore(a, ws), lw = weekScore(a, D.add(ws, -7)), hs = habitStats(a), out = '';
-    var delta = w && lw ? Math.round((w.pct - lw.pct) * 100) : null;
-    out += tile('This week', w ? Math.round(w.done) + ' <small>of ' + w.of + '</small>' : '–',
-      delta == null ? 'Ticks so far' : delta > 0 ? '▲ ' + delta + ' points on last week' : delta < 0 ? '▼ ' + (-delta) + ' points on last week' : 'Level with last week', delta > 0);
+    var hs = habitStats(a), w = LD.life.taskSpan(a.id, 7), m = LD.life.taskSpan(a.id, 28), rate = avg(hs.map(function (x) { return x.rate; }));
+    var out = tile('Last 7 days', num(w.n) + ' <small>' + (w.n === 1 ? 'task' : 'tasks') + '</small>', LD.life.upText(w.up, '7 days before', 'Tasks done so far'), w.up > 0) +
+      tile('Last 28 days', num(m.n) + ' <small>' + (m.n === 1 ? 'task' : 'tasks') + '</small>', hs.length ? 'Habits done ' + pct(rate) + ' of the time' : 'Tasks done');
     if (hs.length) {
-      out += tile('Last ' + span28() + ' days', pct(avg(hs.map(function (x) { return x.rate; }))), 'Average across these habits');
       var sorted = hs.slice().sort(function (x, y) { return y.rate - x.rate; });
       out += tile('Strongest habit', pct(sorted[0].rate), esc(txt(sorted[0].h)));
       if (sorted.length > 1) out += tile('Most room to grow', pct(sorted[sorted.length - 1].rate), esc(txt(sorted[sorted.length - 1].h)));
@@ -273,16 +263,6 @@
     }, { head: ['Day'].concat(rows.map(function (r) { return r.label; })), rows: dates.slice().reverse().map(function (d, i) {
       return [D.fmt(d)].concat(rows.map(function (r) { var c = r.cells[27 - i]; return c == null ? 'Not that day' : c ? 'Done' : '–'; }));
     }) }, '', 'span2');
-  }
-  function trendCard(a) {
-    var ws = D.weekStart(D.today()), weeks = [], k;
-    for (k = 11; k >= 0; k--) weeks.push(D.add(ws, -7 * k));
-    var vals = weeks.map(function (w) { var r = weekScore(a, w); return r ? Math.round(r.pct * 100) : null; });
-    var labels = weeks.map(function (w) { return D.fmt(w, { day: 'numeric', month: 'short' }); });
-    return chartCard('Week by week', 'Share of this section’s list done each week.', function (w) {
-      return CH.line(w, { name: a.name + ' weekly completion', values: vals, labels: labels, tips: labels.map(function (l) { return 'Week of ' + l; }),
-        color: a.color, max: 100, fmt: function (v) { return Math.round(v) + '%'; }, axisFmt: function (v) { return v + '%'; } });
-    }, { head: ['Week of', 'Done'], rows: weeks.map(function (w, i) { return [labels[i], vals[i] == null ? '–' : vals[i] + '%']; }).reverse() });
   }
   function ratesCard(a) {
     var hs = habitStats(a);
@@ -357,7 +337,8 @@
       var x = S.state.days[d].workout, p = C.workouts.plans.filter(function (q) { return q.id === x.plan; })[0];
       return '<div><b>' + esc(x.kind === 'full' ? (p ? p.name : 'Full session') : C.workouts.minimum.name) + '</b><span>' + D.fmt(d) + '</span></div>';
     }).join('') + '</div>' : '<p class="empty">No sessions logged yet. Log one from the Today page.</p>') + '</section>';
-    return areaHead(a, st) + suggest + '<div class="tiles">' + tiles + '</div><div class="cards">' + LD.more.workoutCard() + stepsCard + sessCard + log + LD.more.sectionCharts(a) + habitGridCard(a) + plans + notesCard(a) + '</div>';
+    var tc = LD.life.areaTasks(a);
+    return areaHead(a, st) + suggest + '<div class="tiles">' + tiles + '</div><div class="cards">' + LD.more.workoutCard() + stepsCard + tc.timeline + tc.total + tc.weekly + tc.weekday + sessCard + log + LD.more.sectionCharts(a) + habitGridCard(a) + plans + notesCard(a) + '</div>';
   }
 
   /* ---- upkeep ---- */
@@ -399,9 +380,10 @@
   }
   function tasksPage(a, st) {
     var days = Object.keys(S.state.days).filter(function (d) { return (S.state.days[d].tasks || []).length; }).sort().reverse().slice(0, 14);
+    var tc = LD.life.areaTasks(a);
     return areaHead(a, st) + '<div class="cards"><section class="card span2"><header><h3>Recent tasks</h3></header>' + (days.length ? '<div class="loglist" style="max-height:none">' + days.map(function (d) {
       return S.state.days[d].tasks.map(function (t) { return '<div><b>' + (t.d ? '✓ ' : '') + esc(t.t) + '</b><span>' + D.fmt(d) + '</span></div>'; }).join('');
-    }).join('') + '</div>' : '<p class="empty">Add up to three tasks a day from the Today page.</p>') + '</section></div>';
+    }).join('') + '</div>' : '<p class="empty">Add up to three tasks a day from the Today page.</p>') + '</section>' + tc.timeline + tc.total + tc.weekly + tc.weekday + '</div>';
   }
   function areaPage(a, st) {
     if (a.id === 'move') return movePage(a, st);
@@ -421,7 +403,8 @@
       extraTiles = tile('Chores done, last 28 days', String(n), ready ? ready + ' ready now' : 'Nothing waiting');
       bottom = choreBlocks(a, function (c) { return (c.area || 'upkeep') === 'upkeep'; });
     }
-    return areaHead(a, st) + '<div class="tiles">' + genericTiles(a) + extraTiles + '</div><div class="cards">' + top + LD.life.areaExtras(a) + habitGridCard(a) + trendCard(a) + ratesCard(a) + LD.more.sectionCharts(a) + bottom + notesCard(a) + '</div>';
+    var tc = LD.life.areaTasks(a); var extras = LD.life.areaExtras(a);   /* tracker cards; for Study the focus timer leads */
+    return areaHead(a, st) + '<div class="tiles">' + genericTiles(a) + extraTiles + '</div><div class="cards">' + top + (a.id === 'study' ? extras : '') + tc.timeline + tc.total + tc.weekly + tc.weekday + habitGridCard(a) + ratesCard(a) + (a.id === 'study' ? '' : extras) + LD.more.sectionCharts(a) + bottom + notesCard(a) + '</div>';
   }
 
   /* ================= JOURNEY ================= */

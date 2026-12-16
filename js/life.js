@@ -65,6 +65,61 @@
   var tasks = function (n) { n = Math.round(n * 10) / 10; return n.toLocaleString() + (n === 1 ? ' task' : ' tasks'); };
   var sum = function (a) { return a.reduce(function (x, y) { return x + (y || 0); }, 0); };
   var some = function (v) { return v != null; };
+  L.tasks = tasks;
+
+  /* The charts about how much got done, the same for a time of day, a section and everything together.
+     o: word ('morning'; '' for everything), color, count(date) -> number or null, most (list size, optional), what (a line on what counts) */
+  L.taskCharts = function (o) {
+    var ui = U(), today = D.today(), days = daysSoFar(), perDay = days.map(o.count), kind = (o.word ? o.word + ' ' : ''), out = {};
+    var name = o.word ? o.word.charAt(0).toUpperCase() + o.word.slice(1) : 'Everything', lab = days.map(function (d) { return D.fmt(d, short); }), full = days.map(function (d) { return D.fmt(d); });
+
+    /* every day so far, scrolling sideways */
+    var dax = CH.countAxis(Math.max.apply(null, perDay.concat([o.most || 1])));
+    out.timeline = '<section class="card span2"><header><h3>' + ui.icon('clock') + ' Every day so far</h3></header><p class="sub">How many ' + kind + 'tasks you did each day. ' + (o.what ? o.what + ' ' : '') + 'Swipe sideways for older days. Blank days are simply blank.</p>' +
+      wide(days.length * 18, function (w) {
+        return CH.bars(w, { name: name, values: perDay, labels: lab, tips: full, color: o.color, max: dax.max, tickN: dax.n, fmt: tasks, axisRight: true });
+      }) + ui.tableView({ head: ['Day', 'Tasks done'], rows: days.map(function (d, i) { return [full[i], perDay[i] == null ? 'Nothing logged' : String(perDay[i])]; }).reverse() }) + '</section>';
+
+    /* the running total: it only ever climbs */
+    var run = 0, totals = perDay.map(function (v) { run += v || 0; return run; }), tax = CH.countAxis(run * 1.15);   /* headroom, so the label sits above the line */
+    out.total = ui.chartCard(ui.icon('sprout') + ' All your tasks added up', 'Every ' + kind + 'task since you started. It only goes up; steeper means a busier stretch.', function (w) {
+      return CH.line(w, { name: name + ', tasks in total', values: totals, labels: lab, tips: full, color: o.color, max: tax.max, tickN: tax.n, fmt: tasks });
+    }, { head: ['Day', 'Total so far'], rows: days.map(function (d, i) { return [full[i], totals[i].toLocaleString()]; }).reverse() });
+
+    /* week by week */
+    var weeks = []; for (var k = 11; k >= 0; k--) weeks.push(D.add(D.weekStart(today), -7 * k));
+    var wc = weeks.map(function (ws) { return D.range(D.add(ws, 6), 7).filter(function (d) { return d <= today; }).map(o.count).filter(some); });
+    var wv = wc.map(function (vs) { return vs.length ? sum(vs) : null; }), wax = CH.countAxis(Math.max.apply(null, wv.concat([1])));
+    var wname = function (x, i) { return i === weeks.length - 1 ? 'This week so far' : 'Week of ' + D.fmt(x, short); };
+    out.weekly = ui.chartCard(ui.icon('peak') + ' Week by week', 'All the ' + kind + 'tasks you did each week. The last bar is this week, still growing.', function (w) {
+      return CH.bars(w, { name: name, values: wv, labels: weeks.map(function (x) { return D.fmt(x, short); }), tips: weeks.map(wname), color: o.color, max: wax.max, tickN: wax.n, fmt: tasks,
+        extra: wc.map(function (vs) { return vs.length ? [vs.length + (vs.length === 1 ? ' day' : ' days'), 'logged'] : null; }) });
+    }, { head: ['Week', 'Tasks done', 'Days logged'], rows: weeks.map(function (x, i) { return [wname(x, i), wv[i] == null ? 'Nothing logged' : String(wv[i]), String(wc[i].length)]; }).reverse() });
+
+    /* by day of the week */
+    var d84 = D.range(D.add(today, -1), 84);   /* today is still going, so it would pull its weekday down */
+    if (!d84.some(function (d) { return o.count(d) != null; })) d84 = [today];
+    var wd = [0, 1, 2, 3, 4, 5, 6].map(function (k) {
+      var vs = d84.filter(function (d) { return D.dow(d) === k; }).map(o.count).filter(some);
+      return { name: D.dayNames[k].slice(0, 3), v: avg(vs) || 0, n: vs.length };
+    });
+    var rim = Math.max(2, 2 * Math.ceil(Math.max.apply(null, wd.map(function (x) { return x.v; })) / 2));
+    out.weekday = ui.chartCard(ui.icon('star') + ' By day of the week', 'Tasks on a typical day, from the days you logged in the last twelve weeks. Further out means more.', function (w) {
+      return CH.radar(w, { name: name + ', tasks by weekday', color: o.color, axes: wd, max: rim, fmt: function (v) { return String(Math.round(v * 10) / 10); }, note: 'tasks on a typical day' });
+    }, { head: ['Day', 'Tasks on a typical day', 'Days logged'], rows: wd.map(function (x) { return [x.name, x.n ? String(Math.round(x.v * 10) / 10) : '–', String(x.n)]; }) });
+    return out;
+  };
+  /* the same set for a section's page */
+  L.areaTasks = function (a) {
+    var what = { move: 'Each habit, workout and step goal you reach counts as one.', upkeep: 'Each habit and chore counts as one.', food: 'Each habit and chore counts as one.', study: 'Each habit and harvested focus session counts as one.' }[a.id];
+    return L.taskCharts({ word: a.kind === 'tasks' ? '' : a.name.toLowerCase(), color: a.color, what: what, count: function (d) { return G.tasks(a.id, d); } });
+  };
+  /* tasks over the last n days next to the n days before. up is null until the earlier stretch has something in it. */
+  L.taskSpan = function (areaId, n) {
+    var t = D.today(), get = function (end) { return D.range(end, n).map(function (d) { return G.tasks(areaId, d); }).filter(some); }, now = get(t), was = get(D.add(t, -n));
+    return { n: sum(now), logged: now.length, up: now.length && was.length ? sum(now) - sum(was) : null };
+  };
+  L.upText = function (up, span, none) { return up == null ? none : up > 0 ? '▲ ' + up + ' on the ' + span : up < 0 ? '▼ ' + (-up) + ' on the ' + span + ', today still open' : 'Level with the ' + span; };
 
   /* ================= trackers: the controls on a card ================= */
   function hhmm(m) { m = ((Math.round(m) % 1440) + 1440) % 1440; var h = Math.floor(m / 60), x = m % 60; return (h < 10 ? '0' : '') + h + ':' + (x < 10 ? '0' : '') + x; }
@@ -179,11 +234,10 @@
     var days = D.range(D.today(), 14), wk = D.range(D.today(), 7), out = '';
     S.areas().forEach(function (a) {
       var Lv = G.level(st.areaXP[a.id] || 0, C.xp.areaBase), vals, sub;
-      if (a.kind === 'tasks') { vals = days.map(function (d) { var r = G.areaDay(a.id, d); return r.of ? r.pct : null; }); }
-      else vals = days.map(function (d) { return G.dayPct(d) == null ? null : G.areaDay(a.id, d).pct; });
-      var w7 = wk.map(function (d) { return G.dayPct(d) == null ? null : G.areaDay(a.id, d).pct; }).filter(function (v) { return v != null; });
+      var raw = days.map(function (d) { return G.tasks(a.id, d); }), top = Math.max.apply(null, raw.concat([1])), n7 = sum(raw.slice(-7)), any7 = raw.slice(-7).some(some);
+      vals = raw.map(function (v) { return v == null ? null : v / top; });   /* bars are tasks, scaled to this section's busiest day */
       sub = a.id === 'study' ? (function () { var m = 0; wk.forEach(function (d) { S.focusOn(d).forEach(function (f) { if (f.ok) m += f.m; }); }); return m ? m + ' focus min this week' : 'No focus yet this week'; })()
-        : w7.length ? pct(avg(w7)) + ' this week' : 'Nothing logged this week';
+        : any7 ? tasks(n7) + ' in 7 days' : 'Nothing logged this week';
       out += '<a class="lifetile" href="#/' + a.id + '" style="--c:' + a.color + '"><span class="lp">' + P.single(S.plantOf(a), G.stage(Lv), 54) + '</span>' +
         '<span class="lt"><b>' + a.name + '</b><small>Level ' + Lv + ' · ' + sub + '</small>' + spark(vals, a.color) + '</span></a>';
     });
@@ -196,11 +250,11 @@
   /* ================= a time-of-day page: Morning, Through the day, Evening ================= */
   function groupPage(gid, st) {
     var g = groupById[gid], ui = U(), today = D.today(), all = S.allHabits().filter(function (h) { return h.group === gid && S.isOn('habits', h) && S.isOn('areas', LD.areaById[h.area]); });
-    var last28 = D.range(today, 28), days = daysSoFar(), color = gid === 'morning' ? '#c98500' : gid === 'day' ? '#199e70' : '#3987e5';
+    var last28 = D.range(today, 28), color = gid === 'morning' ? '#c98500' : gid === 'day' ? '#199e70' : '#3987e5';
     var head = '<section class="hero pagebanner"><div class="scene" data-scene="' + GROUP_SKY[gid] + '" data-mode="banner" data-area="-"></div>' +
       '<div class="herotop"><div class="ph-main"><p class="eyebrow">Time of day</p><h1>' + g.name + '</h1><p class="blurb">' + all.length + ' habits and ' + S.trackers(gid).length + ' trackers. Tick them here or on the dashboard; the charts below are their history.</p></div></div></section>';
     var gd = last28.map(function (d) { return L.groupDay(gid, d).pct; }).filter(function (v) { return v != null; });
-    var count = function (d) { return L.groupCount(gid, d); }, wk = D.range(today, 7).map(count).filter(some), c28 = last28.map(count).filter(some), perDay = days.map(count);
+    var count = function (d) { return L.groupCount(gid, d); }, wk = D.range(today, 7).map(count).filter(some), c28 = last28.map(count).filter(some);
     var rates = all.map(function (h) {
       var sched = last28.filter(function (d) { return S.scheduled(h, d) && G.dayPct(d) != null; }), done = sched.filter(function (d) { return S.day(d).checks[h.id]; }).length;
       return { h: h, v: sched.length ? done / sched.length : 0, n: done, of: sched.length };
@@ -212,19 +266,8 @@
     var todayCard = '<section class="card"><header><h3>' + ui.icon(g.icon) + ' Today</h3></header><div class="ticks">' + S.habitsFor(today).filter(function (h) { return h.group === gid; }).map(function (h) { return ui.tickRow(h, today, 'gp-'); }).join('') + '</div>' +
       L.trackersFor(gid, today) + '</section>';
 
-    /* 1. every day so far, scrolling sideways */
-    var dax = CH.countAxis(Math.max.apply(null, perDay.concat([all.length])));
-    var timeline = '<section class="card span2"><header><h3>' + ui.icon('clock') + ' Every day so far</h3></header><p class="sub">How many ' + g.name.toLowerCase() + ' tasks you did each day. Swipe sideways for older days. Blank days are simply blank.</p>' +
-      wide(days.length * 18, function (w) {
-        return CH.bars(w, { name: g.name, values: perDay, labels: days.map(function (d) { return D.fmt(d, short); }),
-          tips: days.map(function (d) { return D.fmt(d); }), color: color, max: dax.max, tickN: dax.n, fmt: tasks });
-      }) + ui.tableView({ head: ['Day', 'Tasks done'], rows: days.map(function (d, i) { return [D.fmt(d), perDay[i] == null ? 'Nothing logged' : String(perDay[i])]; }).reverse() }) + '</section>';
-
-    /* 1b. the running total: it only ever climbs */
-    var run = 0, totals = perDay.map(function (v) { run += v || 0; return run; }), tax = CH.countAxis(run);
-    var total = ui.chartCard(ui.icon('sprout') + ' All your tasks added up', 'Every ' + g.name.toLowerCase() + ' task since you started. It only goes up; steeper means a busier stretch.', function (w) {
-      return CH.line(w, { name: g.name + ' tasks in total', values: totals, labels: days.map(function (d) { return D.fmt(d, short); }), tips: days.map(function (d) { return D.fmt(d); }), color: color, max: tax.max, tickN: tax.n, fmt: tasks });
-    }, { head: ['Day', 'Total so far'], rows: days.map(function (d, i) { return [D.fmt(d), totals[i].toLocaleString()]; }).reverse() });
+    /* 1. how much got done: every day, the running total, week by week and by weekday */
+    var tc = L.taskCharts({ word: gid === 'day' ? 'daytime' : g.name.toLowerCase(), color: color, count: count, most: all.length });
 
     /* 2. calendar */
     var heat = ui.chartCard(ui.icon('leaf') + ' Calendar', 'Each square is a day; brighter means more of the list.', function (w) {
@@ -255,33 +298,13 @@
     }, { head: ['Habit', 'Times'], rows: rows.map(function (r) { return [r.label, r.pts.map(function (p) { return CH.clock(p.m); }).join(', ')]; }) }) :
       '<section class="card"><header><h3>' + ui.icon('clock') + ' When you tick them</h3></header><p class="empty">From today, Grove notes the time you tick each habit. After a few days this shows when things really happen.</p></section>';
 
-    /* 5. by weekday */
-    var wd = [0, 1, 2, 3, 4, 5, 6].map(function (k) {
-      var vs = D.range(today, 84).filter(function (d) { return D.dow(d) === k; }).map(count).filter(some);
-      return { name: D.dayNames[k].slice(0, 3), v: avg(vs) || 0, n: vs.length };
-    });
-    var rim = Math.max(2, 2 * Math.ceil(Math.max.apply(null, wd.map(function (x) { return x.v; })) / 2));
-    var radar = ui.chartCard(ui.icon('star') + ' By day of the week', 'Tasks on a typical day, from the days you logged in the last twelve weeks. Further out means more.', function (w) {
-      return CH.radar(w, { name: g.name + ' tasks by weekday', color: color, axes: wd, max: rim, fmt: function (v) { return String(Math.round(v * 10) / 10); }, note: 'tasks on a typical day' });
-    }, { head: ['Day', 'Tasks on a typical day', 'Days logged'], rows: wd.map(function (x) { return [x.name, x.n ? String(Math.round(x.v * 10) / 10) : '–', String(x.n)]; }) });
-
-    /* 6. week by week */
-    var weeks = []; for (var k = 11; k >= 0; k--) weeks.push(D.add(D.weekStart(today), -7 * k));
-    var wc = weeks.map(function (ws) { return D.range(D.add(ws, 6), 7).filter(function (d) { return d <= today; }).map(count).filter(some); });
-    var wv = wc.map(function (vs) { return vs.length ? sum(vs) : null; }), wax = CH.countAxis(Math.max.apply(null, wv.concat([1])));
-    var wname = function (x, i) { return i === weeks.length - 1 ? 'This week so far' : 'Week of ' + D.fmt(x, short); };
-    var trend = ui.chartCard(ui.icon('peak') + ' Week by week', 'All the tasks you did each week. The last bar is this week, still growing.', function (w) {
-      return CH.bars(w, { name: g.name, values: wv, labels: weeks.map(function (x) { return D.fmt(x, short); }), tips: weeks.map(wname), color: color, max: wax.max, tickN: wax.n, fmt: tasks,
-        extra: wc.map(function (vs) { return vs.length ? [vs.length + (vs.length === 1 ? ' day' : ' days'), 'logged'] : null; }) });
-    }, { head: ['Week', 'Tasks done', 'Days logged'], rows: weeks.map(function (x, i) { return [wname(x, i), wv[i] == null ? 'Nothing logged' : String(wv[i]), String(wc[i].length)]; }) });
-
-    /* 7. the steadiest habits */
+    /* 5. the steadiest habits: one habit against its own days, so a share is the fair measure */
     var hb = rates.length ? ui.chartCard(ui.icon('list') + ' Habit by habit', 'Share of logged days each one was done, last 28 days.', function (w) {
       return CH.hbars(w, { name: 'Habit rates', color: color, max: 1, fmt: pct, rows: rates.map(function (r) { return { label: U().txt(r.h), v: r.v, note: r.n + ' of ' + r.of + ' days' }; }) });
     }) : '';
 
     var trk = S.trackers(gid).map(function (t) { return L.trackerCard(t); }).join('');
-    return head + tiles + '<div class="cards">' + todayCard + heat + timeline + total + trend + grid + times + radar + hb + trk + '</div>';
+    return head + tiles + '<div class="cards">' + todayCard + heat + tc.timeline + tc.total + tc.weekly + grid + times + tc.weekday + hb + trk + '</div>';
   }
   C.groups.forEach(function (g) { LD.pages['g/' + g.id] = function (st) { return groupPage(g.id, st); }; });
 

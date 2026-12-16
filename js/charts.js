@@ -65,14 +65,16 @@
            '<text class="goalt" x="' + (m.l + pw) + '" y="' + f(y - 5) + '" text-anchor="end">' + esc(label) + '</text>';
   }
 
-  /* Single-series bars. o: values[], labels[], tips[] (titles), name, color, goal, goalLabel, max, tickN, unit, height */
+  /* Single-series bars. o: values[], labels[], tips[] (titles), name, color, goal, goalLabel, max, tickN, unit, height,
+     axisRight (repeat the scale on the right, for a wide chart that opens scrolled to today) */
   CH.bars = function (w, o) {
-    var h = o.height || 190, m = { l: 40, r: 10, t: 16, b: 24 }, pw = w - m.l - m.r, ph = h - m.t - m.b, n = o.values.length;
+    var h = o.height || 190, m = { l: 40, r: o.axisRight ? 34 : 10, t: 16, b: 24 }, pw = w - m.l - m.r, ph = h - m.t - m.b, n = o.values.length;
     var dm = Math.max.apply(null, o.values.map(function (v) { return v || 0; }).concat([o.goal || 0]));
     var max = o.max || niceMax(dm * 1.08 || 1), tn = o.tickN || 4, y0 = m.t + ph;
     var band = pw / n, bw = Math.max(1, Math.min(24, band - 2));
     var fmt = o.fmt || num;
     var s = open(w, h, o.name) + yAxis(m, pw, ph, max, tn, axisFmt(max));
+    if (o.axisRight) for (var q = 0; q <= tn; q++) s += '<text class="ax" x="' + (m.l + pw + 8) + '" y="' + (f(y0 - ph * q / tn) + 3.5) + '">' + axisFmt(max)(max * q / tn) + '</text>';
     for (var i = 0; i < n; i++) {
       var v = o.values[i], x = m.l + i * band + (band - bw) / 2;
       var row = v == null ? ['No entry', o.name] : [fmt(v) + (o.unit || ''), o.name, o.color];

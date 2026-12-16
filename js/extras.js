@@ -193,15 +193,15 @@
     }
     return out;
   };
-  /* how much of the list gets done on each day of the week */
+  /* how many tasks get done on a typical day of each weekday */
   LD.weekdays = function () {
     var today = D.today(), span = Math.min(84, D.diff(today, S.state.startDate)), sums = [0, 0, 0, 0, 0, 0, 0], ns = [0, 0, 0, 0, 0, 0, 0], total = 0;
     (span > 0 ? D.range(D.add(today, -1), span) : []).forEach(function (d) {
-      var v = G.dayPct(d);
+      var v = G.tasks(null, d);
       if (v == null) return;
       sums[D.dow(d)] += v; ns[D.dow(d)]++; total++;
     });
-    return { values: sums.map(function (x, i) { return ns[i] ? Math.round(x / ns[i] * 100) : null; }), n: ns, ready: total >= 14, need: Math.max(0, 14 - total) };
+    return { values: sums.map(function (x, i) { return ns[i] ? Math.round(x / ns[i] * 10) / 10 : null; }), n: ns, ready: total >= 14, need: Math.max(0, 14 - total) };
   };
 
   /* ================= phone reminders =================

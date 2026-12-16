@@ -607,6 +607,28 @@
       return plans[(i + 1) % plans.length].id;
     },
 
+    /* How many tasks got done on a date, in total and by section. A task is a ticked habit, a chore, a workout, a step
+       goal reached, a harvested focus session or a finished top-three item. Habits and chores since switched off or
+       removed still count, so history never shrinks. Every chart that counts tasks reads this. */
+    tasksOn: function (date) {
+      var out = { n: 0, areas: {} }, day = S.state.days[date], add = function (a, k) { out.areas[a] = (out.areas[a] || 0) + k; out.n += k; };
+      if (day) {
+        for (var id in (day.checks || {})) { var h = day.checks[id] && S.habit(id); if (h) add(h.area, 1); }
+        if (day.steps && day.steps >= G.goalFor(day)) add('move', 1);
+        if (day.workout) add('move', 1);
+        (day.tasks || []).forEach(function (t) { if (t.d) add('tasks', 1); });
+        (day.focus || []).forEach(function (fs) { if (fs.ok) add('study', 1); });
+      }
+      C.chores.concat(S.state.settings.custom.chores).forEach(function (ch) {
+        if ((S.state.chores[ch.id] || []).indexOf(date) >= 0) add(ch.area || 'upkeep', 1);
+      });
+      return out;
+    },
+    /* the same for one section, or for everything when areaId is null. null = nothing was logged that day */
+    tasks: function (areaId, date) {
+      var t = G.tasksOn(date), n = areaId ? t.areas[areaId] || 0 : t.n;
+      return n || (t.n || G.dayPct(date) != null ? 0 : null);
+    },
     /* one section on one day: how much of what was possible got done */
     areaDay: function (areaId, date) {
       var day = S.day(date), hs = S.habitsFor(date, areaId), done = 0, of = hs.length;

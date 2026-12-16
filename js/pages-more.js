@@ -12,7 +12,6 @@
   var esc = CH.esc, num = CH.num;
   LD.pages = {}; LD.more = {}; LD.actions = {};
   var thisWeek = function () { return D.weekStart(D.today()); };
-  var pcnt = function (v) { return v == null ? '–' : Math.round(v * 100) + '%'; };
 
   /* ================= Grove tab ================= */
   LD.pages.grove = function (st) {
@@ -97,13 +96,15 @@
       U.tile('Habit ticks', String(ticks)) + U.tile('Average steps', sAvg == null ? '–' : num(sAvg), steps.length + (steps.length === 1 ? ' day entered' : ' days entered')) +
       U.tile('Workouts', workouts + ' <small>of ' + S.state.settings.workoutsPerWeek + '</small>') + U.tile('Chores done', String(chores)) + '</div>';
 
-    var score = function (a, ds) { var dn = 0, of = 0; ds.forEach(function (d) { if (d > today || d < S.state.startDate) return; var r = G.areaDay(a.id, d); dn += r.done; of += r.of; }); return of ? dn / of : null; };
-    var prevDates = Q.dates(D.add(ws, -7));
-    var sections = '<section class="card"><header><h3>' + U.icon('leaf') + ' Section by section</h3></header><p class="sub">Share of each list done, against the week before.</p><div class="rates">' +
-      S.areas().filter(function (a) { return a.kind !== 'tasks'; }).map(function (a) {
-        var v = score(a, dates), p = score(a, prevDates), dl = v != null && p != null ? Math.round((v - p) * 100) : null;
-        return '<div class="rate" style="--c:' + a.color + '"><span class="nm">' + a.name + (dl == null ? '' : dl > 0 ? ' <small class="up">▲ ' + dl + ' points</small>' : dl < 0 ? ' <small>▼ ' + (-dl) + ' points</small>' : ' <small>no change</small>') + '</span>' +
-          '<div class="meter" role="img" aria-label="' + pcnt(v) + '"><i style="width:' + Math.round((v || 0) * 100) + '%"></i></div><span class="val">' + pcnt(v) + '</span></div>';
+    /* tasks in each section, against the same number of days the week before so a week in progress compares fairly */
+    var count = function (a, ds) { var n = 0, any = false; ds.forEach(function (d) { if (d > today) return; var v = G.tasks(a.id, d); if (v != null) { n += v; any = true; } }); return any ? n : null; };
+    var prevDates = Q.dates(D.add(ws, -7)).slice(0, upto.length), rowsA = S.areas().map(function (a) { return { a: a, v: count(a, dates), p: count(a, prevDates) }; });
+    var topN = Math.max.apply(null, rowsA.map(function (x) { return x.v || 0; }).concat([1]));
+    var sections = '<section class="card"><header><h3>' + U.icon('leaf') + ' Section by section</h3></header><p class="sub">Tasks done in each part of life, against ' + (upto.length < 7 ? 'the same days' : 'the total') + ' the week before.</p><div class="rates">' +
+      rowsA.map(function (x) {
+        var dl = x.v != null && x.p != null ? x.v - x.p : null;
+        return '<div class="rate" style="--c:' + x.a.color + '"><span class="nm">' + x.a.name + (dl == null ? '' : dl > 0 ? ' <small class="up">▲ ' + dl + '</small>' : dl < 0 ? ' <small>▼ ' + (-dl) + '</small>' : ' <small>no change</small>') + '</span>' +
+          '<div class="meter" role="img" aria-label="' + LD.life.tasks(x.v || 0) + '"><i style="width:' + Math.round((x.v || 0) / topN * 100) + '%"></i></div><span class="val">' + (x.v == null ? '–' : x.v) + '</span></div>';
       }).join('') + '</div></section>';
 
     var qs = Q.state(ws), quests = qs.length ? '<section class="card"><header><h3>' + U.icon('peak') + ' Quests</h3><span class="count">' + qs.filter(function (q) { return q.done; }).length + ' of ' + qs.length + ' done</span></header>' + qs.map(questRow).join('') + '</section>' : '';
@@ -147,9 +148,10 @@
   }
   LD.more.insights = function () {
     var U = LD.ui, list = LD.insights(), wd = LD.weekdays(), names = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-    var days = wd.ready ? U.chartCard('Day by day', 'How much of your list gets done on each day of the week, on average.', function (w) {
-      return CH.bars(w, { name: 'Share of list done', values: wd.values, labels: names, tips: D.dayNames, color: '#a7c957', max: 100, tickN: 4, unit: '%' });
-    }, { head: ['Day', 'Done', 'Days counted'], rows: names.map(function (n, i) { return [D.dayNames[i], wd.values[i] == null ? '–' : wd.values[i] + '%', String(wd.n[i])]; }) }) :
+    var wax = CH.countAxis(Math.max.apply(null, wd.values.map(function (v) { return v || 0; }).concat([1])));
+    var days = wd.ready ? U.chartCard('Day by day', 'How many tasks you do on a typical Monday, Tuesday and so on.', function (w) {
+      return CH.bars(w, { name: 'on a typical day', values: wd.values, labels: names, tips: D.dayNames, color: '#a7c957', max: wax.max, tickN: wax.n, fmt: LD.life.tasks });
+    }, { head: ['Day', 'Tasks on a typical day', 'Days counted'], rows: names.map(function (n, i) { return [D.dayNames[i], wd.values[i] == null ? '–' : String(wd.values[i]), String(wd.n[i])]; }) }) :
       '<section class="card insight"><header><h3>Day by day</h3></header><p class="empty">Still gathering. About ' + wd.need + ' more logged days and this fills in.</p></section>';
     return '<h2 class="section-title">Patterns</h2><p class="lede">What your own log shows. These describe what happened; they cannot prove one thing causes another.</p><div class="cards">' + list.map(insightCard).join('') + days + '</div>';
   };

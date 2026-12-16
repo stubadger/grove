@@ -706,3 +706,5 @@ label.chip input { position: absolute; opacity: 0; width: 1px; height: 1px; }
 .wxarrow { width: 1em; height: 1em; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; vertical-align: -.12em; }
 .wxa { fill: none; stroke: var(--accent); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
 @media (max-width: 760px) { .wxline { font-size: 13px; gap: 4px 11px; padding: 6px 10px; } }
+/* numbers written on a line keep a thin edge of the card colour, so the line never runs through them */
+.chart .endl { paint-order: stroke; stroke: #17271d; stroke-width: 4px; stroke-linejoin: round; }
