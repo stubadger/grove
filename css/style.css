@@ -696,3 +696,13 @@ label.chip input { position: absolute; opacity: 0; width: 1px; height: 1px; }
 }
 .shopgrid { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }
 .focuscard.span2 .fmeta { max-width: 460px; }
+
+/* ---------------- weather ---------------- */
+.wxline { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; margin-top: 10px; padding: 7px 12px; border-radius: 10px; background: rgba(13, 22, 17, .62); border: 1px solid rgba(255, 255, 255, .12); color: var(--text); font-size: 14px; text-decoration: none; }
+.wxline:hover { border-color: var(--accent2); }
+.wxline span { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.wxline svg { width: 16px; height: 16px; flex: none; }
+.wxline .old { color: var(--text2); font-size: 12.5px; }
+.wxarrow { width: 1em; height: 1em; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; vertical-align: -.12em; }
+.wxa { fill: none; stroke: var(--accent); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+@media (max-width: 760px) { .wxline { font-size: 13px; gap: 4px 11px; padding: 6px 10px; } }

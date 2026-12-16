@@ -10,6 +10,9 @@
   var pad = function (n) { return String(n).padStart(2, '0'); };
 
   var ICON = {
+    thermo: 'M14 14.5V5a2.5 2.5 0 0 0-5 0v9.5a4.5 4.5 0 1 0 5 0zM11.5 9v8',
+    drop: 'M12 3.5c3.5 4.2 5.5 7.2 5.5 10.2a5.5 5.5 0 0 1-11 0c0-3 2-6 5.5-10.2z',
+    wind: 'M3 9h10.5a2.7 2.7 0 1 0-2.6-3.5M3 13h15a2.7 2.7 0 1 1-2.6 3.5M3 17h7.5a2 2 0 1 1-1.9 2.6',
     leaf: 'M5 19C5 10 10 5 19 5c0 9-5 14-13 14M5 19l8-8',
     moon: 'M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z',
     pulse: 'M3 12h4l3-8 4 16 3-8h4',
@@ -106,7 +109,7 @@
     var greet = !isToday ? D.fmt(date, { weekday: 'long' }) : hr < 12 ? 'Good morning' : hr < 18 ? 'Good afternoon' : 'Good evening';
     return '<section class="hero"><div class="scene" data-scene="' + phase + '"></div><div class="herotop"><div class="hgreet"><h1>' + greet + '</h1>' +
       '<div class="datenav"><button data-act="date" data-d="-1" aria-label="Previous day">‹</button><span>' + D.fmt(date, { weekday: 'long', day: 'numeric', month: 'long' }) + '</span>' +
-      '<button data-act="date" data-d="1" aria-label="Next day"' + (isToday ? ' disabled' : '') + '>›</button>' + (isToday ? '' : '<button class="link" data-act="date" data-d="0">Back to today</button>') + '</div></div></div>' +
+      '<button data-act="date" data-d="1" aria-label="Next day"' + (isToday ? ' disabled' : '') + '>›</button>' + (isToday ? '' : '<button class="link" data-act="date" data-d="0">Back to today</button>') + '</div>' + (isToday ? LD.weather.line() : '') + '</div></div>' +
       '<a class="hlevel" href="#/journey"><div class="badge">' + p.level + '</div><div class="hl2"><div class="rank">' + rank.name + '</div>' + xpBar(p) +
       '<div class="xpnum">' + num(p.into) + ' / ' + num(p.need) + ' XP to level ' + (p.level + 1) + (todayXP ? ' · +' + todayXP + ' today' : '') + '</div></div></a></section>';
   }
@@ -559,7 +562,7 @@
       '<button class="btn" data-act="export">Download backup</button><label class="btn" style="cursor:pointer">Restore backup<input type="file" accept="application/json,.json" data-import hidden></label>' +
       (S.state.demo ? '<button class="btn primary" data-act="demo-clear">Clear demo data</button>' : '<button class="btn ghost" data-act="demo-load">Show demo data</button>') +
       '<button class="btn danger" data-act="reset">Erase everything</button></div>' + LD.more.safetyCopies() + '</section>';
-    return '<h2 class="section-title" style="margin-top:4px">Settings</h2><div class="cards flow wide">' + targets + look + sections + habits + LD.life.settingsCards() + chores + day + LD.more.remindersCard() + rewards + syncCard() + data + '</div>' +
+    return '<h2 class="section-title" style="margin-top:4px">Settings</h2><div class="cards flow wide">' + targets + look + sections + habits + LD.life.settingsCards() + LD.weather.card() + chores + day + LD.more.remindersCard() + rewards + syncCard() + data + '</div>' +
       '<p class="version">' + esc(S.name()) + ' version ' + esc(C.version) + '</p>';
   }
   /* choose what grows for each section (shown on the Grove page) */
@@ -673,7 +676,7 @@
     }
     if (key) { var el = $app.querySelector('[data-key="' + key + '"]'); if (el) el.focus({ preventScroll: true }); }
     var gt = sub[0] === 'g' ? C.groups.filter(function (g) { return g.id === sub[1]; })[0] : null;
-    document.title = ({ journey: 'Journey', settings: 'Settings', grove: 'Grove', week: 'Week in review', stats: 'Stats', focus: 'Focus', shop: 'Bank and shop' }[sub[0]] || (gt && gt.name) || (a && S.isOn('areas', a) ? a.name : 'Today')) + ' · ' + S.name();
+    document.title = ({ journey: 'Journey', settings: 'Settings', grove: 'Grove', week: 'Week in review', stats: 'Stats', focus: 'Focus', shop: 'Bank and shop', weather: 'Weather' }[sub[0]] || (gt && gt.name) || (a && S.isOn('areas', a) ? a.name : 'Today')) + ' · ' + S.name();
   }
 
   /* ---------------- effects ---------------- */
@@ -878,7 +881,7 @@
 
   /* sync hooks: redraw when data arrives, unless the owner is in the middle of typing */
   function typing() { var t = document.activeElement && document.activeElement.tagName; return t === 'INPUT' || t === 'TEXTAREA' || t === 'SELECT'; }
-  LD.sync.onChange = function () { if (!typing()) render(); };
+  LD.sync.onChange = function () { if (!typing()) render(); LD.weather.refresh(); };
   LD.sync.onStatus = function () {
     if (route() === 'settings' && !typing()) render();
     else $nav.innerHTML = nav(route(), G.compute());
@@ -903,5 +906,6 @@
   S.load();
   render();
   LD.sync.run();
+  LD.weather.refresh();
   LD.render = render;
 })();

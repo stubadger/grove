@@ -115,14 +115,15 @@
     return s + '</svg>';
   };
 
-  /* Line with a soft area. o: values[] (null = gap), labels[], tips[], name, color, max, fmt, goal, goalLabel, height */
+  /* Line with a soft area. o: values[] (null = gap), labels[], tips[], name, color, max, fmt, goal, goalLabel, height,
+     min (where the axis starts, for things like temperature), mark (which point to label; the last one if not given) */
   CH.line = function (w, o) {
     var h = o.height || 190, m = { l: 40, r: 18, t: 18, b: 24 }, pw = w - m.l - m.r, ph = h - m.t - m.b, n = o.values.length;
     var dm = Math.max.apply(null, o.values.map(function (v) { return v || 0; }).concat([o.goal || 0]));
-    var max = o.max || niceMax(dm * 1.1 || 1), y0 = m.t + ph, fmt = o.fmt || num;
+    var max = o.max || niceMax(dm * 1.1 || 1), y0 = m.t + ph, fmt = o.fmt || num, min = o.min || 0, axf = o.axisFmt || axisFmt(max);
     var X = function (i) { return m.l + (n === 1 ? pw / 2 : pw * i / (n - 1)); };
-    var Y = function (v) { return y0 - (v / max) * ph; };
-    var s = open(w, h, o.name) + yAxis(m, pw, ph, max, o.tickN || 4, o.axisFmt || axisFmt(max));
+    var Y = function (v) { return y0 - ((v - min) / (max - min)) * ph; };
+    var s = open(w, h, o.name) + yAxis(m, pw, ph, max - min, o.tickN || 4, function (v) { return axf(v + min); });
     var d = '', area = '', runStart = -1, lastI = -1, i;
     for (i = 0; i <= n; i++) {
       var v = i < n ? o.values[i] : null;
@@ -147,10 +148,11 @@
       if (val != null) s += '<circle class="xh dot" cx="' + f(X(i)) + '" cy="' + f(Y(val)) + '" r="4" fill="' + o.color + '"/>';
       s += '</g>';
     }
+    if (o.mark != null && o.values[o.mark] != null) lastI = o.mark;
     if (lastI >= 0) {
       var lv = o.values[lastI], ly = Y(lv), ty = ly - 10 < m.t + 2 ? ly + 18 : ly - 10;
       s += '<circle class="dot" cx="' + f(X(lastI)) + '" cy="' + f(ly) + '" r="4" fill="' + o.color + '"/>' +
-           '<text class="endl" x="' + f(X(lastI) + (lastI > n / 2 ? 4 : -4)) + '" y="' + f(ty) + '" text-anchor="' + (lastI > n / 2 ? 'end' : 'start') + '">' + esc(fmt(lv)) + '</text>';
+           '<text class="endl" x="' + f(X(lastI) + (lastI > n / 2 ? 4 : 5)) + '" y="' + f(ty) + '" text-anchor="' + (lastI > n / 2 ? 'end' : 'start') + '">' + esc(fmt(lv)) + '</text>';
     }
     s += xLabels(m, ph, o.labels, X, pw);
     return s + '</svg>';
