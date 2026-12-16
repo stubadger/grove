@@ -1,10 +1,9 @@
-/* Grove stats: the Stats page, the daily energy and mood check-in, the workout log, and extra graphs for each section.
+/* Grove stats: the Stats page, the daily energy and mood check-in, and extra graphs for each section.
    Everything here is worked out from the saved log each time it is drawn. Page helpers come from app.js as LD.ui.
 
    LD.pages.stats            the Stats page
    LD.more.subnav(on)        the Journey / Stats / Week in review switch
    LD.more.feelCard(date)    energy and mood on the Today page
-   LD.more.workoutCard()     today's session on the Movement page: tick exercises, note weights
    LD.more.sectionCharts(a)  extra graphs at the bottom of a section page */
 (function () {
   'use strict';
@@ -62,58 +61,6 @@
     return out;
   }
 
-  /* ================= workout log ================= */
-  function lastKg(key, before) {
-    var days = Object.keys(S.state.days).sort().reverse();
-    for (var i = 0; i < days.length; i++) {
-      var w = S.state.days[days[i]].workout;
-      if (days[i] < before && w && w.sets && w.sets[key] && w.sets[key].kg) return w.sets[key].kg;
-    }
-    return null;
-  }
-  LD.more.workoutCard = function () {
-    var U = LD.ui, today = D.today(), w = S.day(today).workout, planId = w && w.kind === 'full' ? w.plan : G.nextPlan(today);
-    var plan = C.workouts.plans.filter(function (p) { return p.id === planId; })[0] || C.workouts.plans[0], sets = (w && w.sets) || {};
-    var done = plan.exercises.filter(function (e) { return (sets[e.k] || {}).d; }).length;
-    return '<section class="card span2' + (done && done === plan.exercises.length ? ' complete' : '') + '" data-card="session" data-item="plans:' + plan.id + '"><header><h3>' + U.icon('pulse') + ' Today’s session: ' + esc(plan.name) + '</h3><span class="count">' + done + '/' + plan.exercises.length + '</span></header>' +
-      '<p class="sub">Tick each exercise as you finish it; ticking any of them logs the session. The weight is optional, and the Strength charts further down are drawn from it.</p><div class="exgrid">' +
-      plan.exercises.map(function (e) {
-        var k = e.k, st = sets[k] || {}, prev = lastKg(k, today);
-        return '<div class="exrow"><button class="tick small' + (st.d ? ' on' : '') + '" role="checkbox" aria-checked="' + !!st.d + '" data-act="ex" data-id="' + k + '" data-key="ex-' + k + '"><span class="box">' + U.icon('check') + '</span>' +
-          '<span class="lbl">' + esc(e.name) + ' <small>' + esc(e.sets) + '</small></span></button>' +
-          '<label class="kg"><input type="number" inputmode="decimal" min="0" max="500" step="0.5" value="' + (st.kg || '') + '" placeholder="' + (prev ? 'last ' + prev : 'weight') + '" data-kg="' + k + '" aria-label="Weight in kilograms for ' + esc(e.name) + '" data-key="kg-' + k + '"><span>kg</span></label>' + LD.options.dots('exercises', k, e.name) + '</div>';
-      }).join('') + '</div><button class="addlink" data-act="opt-add" data-kind="exercises" data-id="' + plan.id + '">+ Add an exercise</button></section>';
-  };
-  LD.actions.ex = function (d, e) {
-    var today = D.today(), w = S.day(today).workout, on = w && w.sets && w.sets[d.id] && w.sets[d.id].d;
-    LD.ui.view.pop = d.key;
-    LD.ui.act(function () { S.setExercise(today, d.id, { d: on ? null : 1 }); }, e);
-  };
-  var earlier = LD.onChange;
-  LD.onChange = function (el, d) {
-    if (d.kg === undefined) return earlier ? earlier(el, d) : false;
-    var v = parseFloat(el.value);
-    LD.ui.act(function () { S.setExercise(D.today(), d.kg, { kg: v > 0 && v <= 500 ? v : null }); }, { target: el });
-    return true;
-  };
-  function strengthCard(color) {
-    var U = LD.ui, names = {}, map = {}, rows = [];
-    C.workouts.allPlans.forEach(function (p) { p.exercises.forEach(function (e) { if (!names[e.k] || !e.removed) names[e.k] = e.name; }); });
-    Object.keys(S.state.days).sort().forEach(function (d) {
-      var w = S.state.days[d].workout;
-      if (!w || !w.sets) return;
-      for (var k in w.sets) if (w.sets[k].kg && names[k]) { (map[k] = map[k] || []).push([d, w.sets[k].kg]); rows.push([D.fmt(d), names[k], w.sets[k].kg + ' kg']); }
-    });
-    var keys = Object.keys(map);
-    if (!keys.length) return empty('Strength', 'Fill in a weight when you log a session and a chart appears here for each exercise, so you can watch it climb.');
-    return '<section class="card span2"><header><h3>' + U.icon('peak') + ' Strength</h3></header><p class="sub">The weight you used for each exercise, session by session.</p><div class="minis">' + keys.map(function (k) {
-      var pts = map[k], first = pts[0][1], last = pts[pts.length - 1][1], up = Math.round((last - first) * 10) / 10;
-      return '<div class="mini"><div class="minihead"><b>' + esc(names[k]) + '</b><span class="count">' + last + ' kg' + (pts.length > 1 && up ? (up > 0 ? ' · up ' : ' · down ') + Math.abs(up) : '') + '</span></div>' +
-        U.chart(function (w) { return CH.line(w, { name: names[k] + ', weight used', values: pts.map(function (p) { return p[1]; }), labels: pts.map(function (p) { return D.fmt(p[0], short); }),
-          tips: pts.map(function (p) { return D.fmt(p[0]); }), color: color, height: 132, fmt: function (v) { return v + ' kg'; } }); }) + '</div>';
-    }).join('') + '</div>' + U.tableView({ head: ['Day', 'Exercise', 'Weight'], rows: rows.reverse() }) + '</section>';
-  }
-
   /* ================= extra graphs for each section ================= */
   LD.more.sectionCharts = function (a) {
     var U = LD.ui, weeks = weeksBack(12), wl = weeks.map(wkLabel), tips = wl.map(function (l) { return 'Week of ' + l; }), today = D.today(), out = '';
@@ -166,7 +113,6 @@
           return CH.bars(w, { name: 'Days', values: counts, labels: ['<2K', '2-4K', '4-6K', '6-8K', '8-10K', '10K+'], tips: bins, color: a.color, unit: ' days' });
         }, { head: ['Steps', 'Days'], rows: bins.map(function (b, i) { return [b, String(counts[i])]; }) });
       }
-      out += strengthCard(a.color);
     }
     return out;
   };

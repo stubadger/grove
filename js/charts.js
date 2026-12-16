@@ -316,6 +316,9 @@
   CH.radar = function (w, o) {
     var top = o.max || 1, say = o.fmt || function (v) { return Math.round(v * 100) + '%'; };
     var size = Math.min(w, 320), h = size, cx = w / 2, cy = h / 2 + 2, R = size / 2 - 46, n = o.axes.length, i, s = open(w, h, o.name), shape = '';
+    /* leave room at the sides for the longest name */
+    o.axes.forEach(function (a, k) { var c = Math.abs(Math.cos(-Math.PI / 2 + k * 2 * Math.PI / n)); if (c >= 0.3) R = Math.max(50, Math.min(R, (w / 2 - a.name.length * 6.9 - 4) / (1.2 * c))); });
+    h = Math.min(size, 2 * R + 92); cy = h / 2 + 2; s = open(w, h, o.name);
     var pt = function (k, v) { var a = -Math.PI / 2 + k * 2 * Math.PI / n; return [cx + Math.cos(a) * R * v, cy + Math.sin(a) * R * v]; };
     [0.25, 0.5, 0.75, 1].forEach(function (ring) {
       var d = '';
@@ -329,10 +332,12 @@
            '<text class="rowl" x="' + f(l[0]) + '" y="' + f(l[1] + 4) + '" text-anchor="' + (Math.abs(cs) < 0.3 ? 'middle' : cs > 0 ? 'start' : 'end') + '">' + esc(o.axes[i].name) + '</text>';
       shape += (i ? 'L' : 'M') + f(q[0]) + ' ' + f(q[1]);
     }
+    /* o.prev: the same axes for an earlier period, as a dashed outline behind */
+    if (o.prev) s += '<path d="' + o.prev.map(function (v, k) { var q2 = pt(k, Math.min(1, (v || 0) / top)); return (k ? 'L' : 'M') + f(q2[0]) + ' ' + f(q2[1]); }).join('') + 'Z" fill="none" stroke="' + o.prevColor + '" stroke-width="1.6" stroke-dasharray="4 4" stroke-linejoin="round"/>';
     s += '<path d="' + shape + 'Z" fill="' + o.color + '" fill-opacity=".2" stroke="' + o.color + '" stroke-width="2" stroke-linejoin="round"/>';
     for (i = 0; i < n; i++) {
       var d2 = pt(i, Math.max(0, Math.min(1, (o.axes[i].v || 0) / top)));
-      s += '<g class="pt" tabindex="0" data-tip="' + tip(o.axes[i].name, [[say(o.axes[i].v || 0), o.note || 'of its list done', o.color]]) + '"><circle class="hit" cx="' + f(d2[0]) + '" cy="' + f(d2[1]) + '" r="13"/>' +
+      s += '<g class="pt" tabindex="0" data-tip="' + tip(o.axes[i].name, [[say(o.axes[i].v || 0), o.note || 'of its list done', o.color]].concat(o.prev ? [[say(o.prev[i] || 0), o.prevNote, o.prevColor]] : [])) + '"><circle class="hit" cx="' + f(d2[0]) + '" cy="' + f(d2[1]) + '" r="13"/>' +
            '<circle class="dot mark" cx="' + f(d2[0]) + '" cy="' + f(d2[1]) + '" r="4.5" fill="' + o.color + '"/></g>';
     }
     return s + '</svg>';

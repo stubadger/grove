@@ -402,49 +402,12 @@
   /* ================= workouts ================= */
   function plansEdit(fn) { var s = set(); if (!s.lists.plans) s.lists.plans = JSON.parse(JSON.stringify(C.workouts.allPlans)); fn(s.lists.plans); S.save(); }
   function findEx(list, k) { var r = null; list.forEach(function (p) { p.exercises.forEach(function (e, i) { if (!r && e.k === k && !e.removed && !p.removed) r = { p: p, e: e, i: i }; }); }); return r; }
-  KIND.exercises = function (k) {
-    var f = findEx(C.workouts.plans, k); if (!f) return null;
-    var ed = function (key) { return function (v) { plansEdit(function (ps) { findEx(ps, k).e[key] = v; }); }; };
-    return { title: f.e.name, sub: 'An exercise in ' + esc(f.p.name) + '.', html:
-      fields(F({ label: 'Name', type: 'text', full: true, len: 50, value: f.e.name, set: ed('name'), note: 'Renaming keeps its weights and chart.' }),
-        F({ label: 'Sets and reps', type: 'text', blank: true, len: 50, value: f.e.sets, set: ed('sets') }), F({ label: 'Equipment', type: 'text', blank: true, len: 50, value: f.e.kit, set: ed('kit') }),
-        F({ label: 'In which session', type: 'select', value: f.p.id, opts: C.workouts.plans.map(function (p) { return [p.id, p.name]; }), set: function (v) { plansEdit(function (ps) { var x = findEx(ps, k); x.p.exercises.splice(x.i, 1); one(ps, v).exercises.push(x.e); }); } })) +
-      place(f.p.exercises.map(function (e) { return { id: e.k, name: e.name }; }), k, 'in this session', function (how, other) {
-        plansEdit(function (ps) { var p = findEx(ps, k).p, by = {}, all = p.exercises.map(function (e) { by[e.k] = e; return e.k; }), peers = p.exercises.filter(function (e) { return !e.removed; }).map(function (e) { return e.k; }); p.exercises = shuffle(all, peers, k, how, other).map(function (x) { return by[x]; }); });
-      }) + group('More', btns(B('Swap for a new exercise', function () {
-        var nk = newId('x'); change('Swapped. Type the new one’s name.', function () { plansEdit(function (ps) { var x = findEx(ps, k); x.e.removed = true; x.p.exercises.splice(x.i + 1, 0, { k: nk, name: 'New exercise', sets: f.e.sets, kit: f.e.kit }); }); });
-        stack.pop(); start('exercises', nk);
-      }), B('Delete', function () { change('Deleted: ' + f.e.name, function () { plansEdit(function (ps) { findEx(ps, k).e.removed = true; }); }); pop(); }, 'danger')) + hint('Swapping starts a fresh chart for the new one. The old weights stay in your Strength charts.')) };
-  };
-  ADD.exercises = function (pid) { var k = newId('x'); plansEdit(function (ps) { one(ps, pid).exercises.push({ k: k, name: 'New exercise', sets: '3 × 10', kit: '' }); }); start('exercises', k); };
-  KIND.plans = function (id) {
-    var p = one(C.workouts.plans, id), today = D.today(), next = G.nextPlan(today) === id; if (!p) return null;
-    return { title: p.name, sub: next ? 'Next up.' : 'Sessions take turns. This one is not next.', html:
-      fields(F({ label: 'Name', type: 'text', full: true, len: 50, value: p.name, set: function (v) { plansEdit(function (ps) { one(ps, id).name = v; }); } })) +
-      group('Exercises', p.exercises.map(function (e) { return link('exercises', e.k, e.name, esc(e.sets || '')); }).join('') + btns(B('+ Exercise', function () { ADD.exercises(id); }))) +
-      place(C.workouts.plans.map(function (x) { return { id: x.id, name: x.name }; }), id, 'sessions', function (how, other) { plansEdit(function (ps) { var by = {}, all = ps.map(function (x) { by[x.id] = x; return x.id; }), o = shuffle(all, ids(C.workouts.plans), id, how, other); ps.length = 0; o.forEach(function (x) { ps.push(by[x]); }); }); }) +
-      group('More', btns(next ? '' : B('Do this one next', function () { set().planNext = { id: id, from: today }; S.save(); refresh(); }, 'primary'),
-        B('Make a copy', function () { var nid = newId('p'); plansEdit(function (ps) { var c = JSON.parse(JSON.stringify(one(ps, id))); c.id = nid; c.name += ' (copy)'; ps.push(c); }); go('plans', nid); }),
-        set().lists.plans ? B('All sessions back to the original', function () { change('Training plan back to the original', function () { delete set().lists.plans; }); O.close(true); }, 'ghost') : '',
-        C.workouts.plans.length > 1 ? B('Delete', function () { change('Deleted: ' + p.name, function () { plansEdit(function (ps) { one(ps, id).removed = true; }); }); pop(); }, 'danger') : '')) };
-  };
-  ADD.plans = function () { var id = newId('p'); plansEdit(function (ps) { ps.push({ id: id, name: 'New session', minutes: 25, exercises: [] }); }); start('plans', id); };
   KIND.minimum = function () {
     var m = C.workouts.minimum, ed = function (k) { return function (v) { var o = { name: C.workouts.minimum.name, text: C.workouts.minimum.text }; o[k] = v; set().lists.minimum = o; }; };
     return { title: m.name, sub: 'The short version that always counts.', html: fields(F({ label: 'Name', type: 'text', full: true, len: 50, value: m.name, set: ed('name') }), F({ label: 'What to do', type: 'area', rows: 4, full: true, value: m.text, set: ed('text') })) +
       (set().lists.minimum ? btns(B('Back to the original', function () { change('Back to the original', function () { delete set().lists.minimum; }); draw(); }, 'ghost')) : '') };
   };
-  KIND.workoutlog = function (date) {
-    var w = (S.state.days[date] || {}).workout; if (!w) return null;
-    return { title: 'Workout, ' + D.fmt(date), sub: 'A session you logged.', html:
-      fields(F({ label: 'Kind', type: 'select', value: w.kind, opts: [['full', 'Full session'], ['min', 'Short one']], set: function (v) { w.kind = v; w.plan = v === 'full' ? (w.plan && w.plan !== 'min' ? w.plan : C.workouts.plans[0].id) : 'min'; } }),
-        w.kind === 'full' ? F({ label: 'Which session', type: 'select', value: w.plan, opts: C.workouts.allPlans.filter(function (p) { return !p.removed || p.id === w.plan; }).map(function (p) { return [p.id, p.name]; }), set: function (v) { w.plan = v; } }) : '',
-        F({ label: 'Move to another day', type: 'date', value: date, set: function (v) {
-          if (v === date) return;
-          if (S.day(v).workout) { U().toast('That day already has a session.'); return draw(); }
-          change('Moved to ' + D.fmt(v), function () { S.day(v, true).workout = w; delete S.state.days[date].workout; }); O.close(true);
-        } })) + btns(B('Delete', function () { change('Session deleted', function () { delete S.state.days[date].workout; }); O.close(true); }, 'danger')) };
-  };
+  /* sessions, exercises and logged workouts have their panels in js/gym.js */
 
   /* ================= focus log, top-three tasks, reminders, ranks, milestones ================= */
   KIND.focuslog = function (id) {
@@ -544,6 +507,7 @@
   };
 
   O.layout = function (root, route) {
+    route = LD.pageKey(route);
     page = route.split('/')[0] === 'settings' ? 'settings' : route === '' || !(LD.pages[route] || LD.areaById[route] || route === 'journey') ? 'home' : route;
     info = { blocks: [] };
     var c = conf(), used = {}, hidden = 0, keyOf = function (k) { used[k] = (used[k] || 0) + 1; return used[k] > 1 ? k + '-' + used[k] : k; };
@@ -656,21 +620,21 @@
     var ui = set().ui, sw = function (key, label) { return '<label class="sw"><span class="nm">' + label + '</span><input type="checkbox" data-ui="' + key + '"' + (ui[key] ? ' checked' : '') + ' data-key="ui-' + key + '"></label>'; };
     return '<section class="card" id="yours"><header><h3>' + U().icon('sliders') + ' Make it yours</h3></header><p class="sub">Press ⋯ on anything to rename, move, swap, copy, hide or delete it. “Arrange this page” is at the bottom of every page.</p>' +
       '<div class="fields"><div class="fld"><label for="u-dots">Show the ⋯ buttons</label><select id="u-dots" data-ui="dots" data-key="u-dots">' + [['all', 'On everything'], ['cards', 'On cards only'], ['off', 'Only in Settings']].map(function (o) { return '<option value="' + o[0] + '"' + (ui.dots === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></div></div>' +
-      '<p class="grp">Top bar</p>' + sw('navEasy', 'Easy day switch') + sw('navBank', 'XP in the bank') + sw('navLevel', 'Level') + sw('navGrove', 'Grove') + sw('navStats', 'Stats') +
+      '<p class="grp">Top bar</p>' + sw('navEasy', 'Easy day switch') + sw('navBank', 'XP in the bank') + sw('navLevel', 'Level') + sw('navGym', 'Workouts') + sw('navGrove', 'Grove') + sw('navStats', 'Stats') +
       '<p class="grp">Start over</p><div class="btnrow"><button class="btn sm ghost" data-act="opt-reset" data-kind="cards">Put every page back</button><button class="btn sm ghost" data-act="opt-reset" data-kind="all">Put every option back</button></div><p class="hint">Neither touches anything you have logged.</p></section>';
   };
   LD.actions['opt-reset'] = function (d) {
     if (d.kind === 'cards') return change('Every page is back to how it came', function () { set().cards = {}; });
     change('Options are back to how they came', function () {
       var s = set(); ['edit', 'gone', 'orders', 'lists', 'cards', 'later', 'group', 'days', 'text', 'every', 'cost', 'chart', 'xp'].forEach(function (k) { s[k] = {}; });
-      s.order = []; s.minimum = null; s.planNext = null; s.ui.dots = 'all'; s.ui.questCount = 2; ['navEasy', 'navBank', 'navLevel', 'navGrove', 'navStats'].forEach(function (k) { s.ui[k] = true; });
+      s.order = []; s.minimum = null; s.planNext = null; s.ui.dots = 'all'; s.ui.questCount = 2; ['navEasy', 'navBank', 'navLevel', 'navGrove', 'navStats', 'navGym'].forEach(function (k) { s.ui[k] = true; });
       s.focus.label = S.baseList('labels')[0]; s.focus.mins = C.focus.mins;
     });
   };
-  var NAMES = { areas: 'Section', habits: 'Habit', chores: 'Chore', trackers: 'Tracker', treats: 'Treat', meals: 'Meal', quests: 'Quest', milestones: 'Milestone' };
+  var NAMES = { areas: 'Section', habits: 'Habit', chores: 'Chore', trackers: 'Tracker', treats: 'Treat', meals: 'Meal', quests: 'Quest', milestones: 'Milestone', lifts: 'Library exercise' };
   O.deletedCard = function () {
     var s = set(), out = [], nameOf = function (x) { return String(x.name || (x.id && s.text[x.id]) || x.text || x.id).replace('{n}', 'a few'); };
-    for (var kind in NAMES) (C[kind] || []).concat(kind === 'areas' || kind === 'quests' ? [] : s.custom[kind] || []).forEach(function (x) { if (x.removed) out.push({ kind: kind, id: x.id, name: kind === 'habits' ? U().txt(x) : nameOf(x) }); });
+    for (var kind in NAMES) (C[kind] || []).concat(kind === 'areas' || kind === 'quests' || kind === 'lifts' ? [] : s.custom[kind] || []).forEach(function (x) { if (x.removed) out.push({ kind: kind, id: x.id, name: kind === 'habits' ? U().txt(x) : nameOf(x) }); });
     C.workouts.allPlans.forEach(function (p) { if (p.removed) out.push({ kind: 'plans', id: p.id, name: p.name }); else p.exercises.forEach(function (e) { if (e.removed) out.push({ kind: 'exercises', id: e.k, name: e.name }); }); });
     return '<section class="card" id="deleted"><header><h3>' + U().icon('list') + ' Deleted things</h3></header>' + (out.length ? '<p class="sub">Their history and XP were kept. Restore puts one back where it was.</p>' + out.map(function (x) {
       return '<div class="sw"><span class="nm">' + esc(x.name) + '<small>' + (NAMES[x.kind] || (x.kind === 'plans' ? 'Session' : 'Exercise')) + '</small></span><button class="btn sm" data-act="opt-restore" data-kind="' + x.kind + '" data-id="' + esc(x.id) + '">Restore</button></div>';
@@ -682,4 +646,7 @@
     else S.restore(d.kind, d.id);
     U().render(); U().toast('Restored');
   };
+  /* for other files that add panels of their own (js/gym.js) */
+  O.kit = { KIND: KIND, ADD: ADD, EXTRA: EXTRA, F: F, B: B, fields: fields, group: group, btns: btns, hint: hint, link: link, place: place, shuffle: shuffle, edited: edited,
+            open: open, draw: draw, refresh: refresh, pop: pop, go: go, start: start, change: change, plansEdit: plansEdit, newId: newId, one: one, ids: ids };
 })();

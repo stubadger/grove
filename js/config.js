@@ -14,7 +14,7 @@ window.LD = window.LD || {};
 LD.config = {
   appName: 'Grove',
   /* Shown at the bottom of Settings so it is easy to tell which version a device is running. Change it with every publish. */
-  version: '16 December 2026, d',
+  version: '17 December 2026',
   /* Where the published copy lives. Used for the link inside phone reminders. */
   siteUrl: 'https://stubadger.github.io/grove/',
 
@@ -299,6 +299,9 @@ LD.config = {
     { id: 'w1',   name: 'First lift',          text: 'Log a workout',                get: function (s) { return [s.totals.workouts, 1]; } },
     { id: 'w10',  name: 'Iron roots',          text: 'Log 10 workouts',              get: function (s) { return [s.totals.workouts, 10]; } },
     { id: 'w50',  name: 'Heartwood',           text: 'Log 50 workouts',              get: function (s) { return [s.totals.workouts, 50]; } },
+    { id: 'kg1',  name: 'Moved a boulder',     text: 'Lift 1,000 kg in total',       get: function (s) { return [Math.round(s.totals.lifted), 1000]; } },
+    { id: 'kg2',  name: 'Moved a fallen oak',  text: 'Lift 25,000 kg in total',      get: function (s) { return [Math.round(s.totals.lifted), 25000]; } },
+    { id: 'kg3',  name: 'Moved a mountain',    text: 'Lift 100,000 kg in total',     get: function (s) { return [Math.round(s.totals.lifted), 100000]; } },
     { id: 'c10',  name: 'Tidy den',            text: 'Complete 10 chores',           get: function (s) { return [s.totals.chores, 10]; } },
     { id: 'l5',   name: 'Finding your feet',   text: 'Reach level 5',                get: function (s) { return [s.level, 5]; } },
     { id: 'l10',  name: 'Ranger\'s oath',      text: 'Reach level 10',               get: function (s) { return [s.level, 10]; } }

@@ -1,0 +1,795 @@
+/* Grove workouts: the Workouts pages, the running workout with its two timers, the muscle picture and the lifting graphs.
+   Content is in js/exercises.js, the body drawing in js/body.js. Loads after options.js and before app.js.
+
+   Saved with the day:  day.workout = { kind: 'full' | 'min', plan, name, at (minutes after midnight), secs, note, log: [{ k: exercise, n: note, s: [set] }] }
+   A set is { w: kg, r: reps, t: seconds, m: km, y: 'w' warm-up | 'd' drop | 'f' to failure }, empty parts left out.
+   Sessions from before this page have day.workout.sets (one weight per exercise) or nothing at all; entries() reads all three.
+   The workout in progress lives on this device only ('grove.lift'), so it survives a reload. Records, totals and muscle counts are always worked out, never stored.
+
+   Pages: #/gym, #/gym/exercises, #/gym/history, #/gym/x/<exercise id> */
+(function () {
+  'use strict';
+  var C = LD.config, S = LD.store, G = LD.game, D = LD.date, CH = LD.charts, B = LD.body, O = LD.options, K = O.kit;
+  var esc = CH.esc, num = CH.num, Y = LD.gym = {}, U = function () { return LD.ui; }, gym = function () { return S.state.settings.gym; };
+  var short = { day: 'numeric', month: 'short' }, F = K.F, Btn = K.B, fields = K.fields;
+  var copy = function (o) { return JSON.parse(JSON.stringify(o)); };
+  var r1 = function (v) { return Math.round(v * 10) / 10; };
+  var color = function () { return LD.areaById.move.color; };
+  var sum = function (a) { return a.reduce(function (x, y) { return x + y; }, 0); };
+
+  /* pages with a changing last part share one entry: gym/x/plank is drawn by 'gym/x' */
+  LD.pageKey = function (r) { return !LD.pages[r] && r.indexOf('gym/x/') === 0 ? 'gym/x' : r; };
+
+  /* ================= exercises ================= */
+  function planEx(k) {
+    var hit = null;
+    C.workouts.allPlans.forEach(function (p) { p.exercises.forEach(function (e) { if (e.k === k && (!hit || (hit.removed && !e.removed))) hit = e; }); });
+    return hit;
+  }
+  /* any exercise by id. One typed in by hand borrows the muscles of the library exercise with the same name. */
+  function lift(k) {
+    if (LD.liftById[k]) return LD.liftById[k];
+    var p = planEx(k), key = p && LD.exKey(p.name), same = key && C.lifts.filter(function (x) { return LD.exKey(x.name) === key; })[0];
+    return { id: k, name: p ? p.name : k, eq: same ? same.eq : '', type: same ? same.type : 'w', m: same ? same.m : [], h: same ? same.h : [], tip: same ? same.tip : '', loose: true };
+  }
+  function name(k) { var p = planEx(k), l = LD.liftById[k]; return p ? p.name : l ? l.name : k; }
+  Y.name = name;
+  var eqName = function (l) { return C.equipment[l.eq] || ''; };
+  var muscleNames = function (list) { return list.map(function (m) { return C.muscles[m]; }).join(', '); };
+  var weighted = function (l) { return /dumbbell|barbell|kettlebell|machine|cable/.test(l.eq); };
+  /* the fields a set has, by kind of exercise */
+  function cols(l) { return l.type === 'w' ? ['w', 'r'] : l.type === 'b' ? ['w', 'r'] : l.type === 'c' ? ['m', 't'] : weighted(l) ? ['w', 't'] : ['t']; }
+  var HEAD = { w: 'kg', r: 'Reps', t: 'Time', m: 'km' };
+  function clock(s) { s = Math.max(0, Math.round(s)); var h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60; return (h ? h + ':' + (m < 10 ? '0' : '') : '') + m + ':' + (x < 10 ? '0' : '') + x; }
+  function mins(s) { var m = Math.round(s / 60); return m < 60 ? m + ' min' : Math.floor(m / 60) + ' h ' + (m % 60 ? m % 60 + ' min' : ''); }
+  function readTime(v) {   /* 90, 1:30 or 1.30 */
+    var p = String(v).trim().split(/[:.]/); if (!p[0] && !p[1]) return null;
+    var s = p.length > 2 ? (+p[0]) * 3600 + (+p[1]) * 60 + (+p[2]) : p.length > 1 ? (+p[0]) * 60 + (+p[1]) : +p[0];
+    return s > 0 && s < 86400 ? Math.round(s) : null;
+  }
+  function setText(l, s) {
+    if (!s) return '–';
+    var kg = s.w ? r1(s.w) + ' kg' : '';
+    if (l.type === 'c') return [s.m ? s.m + ' km' : '', s.t ? mins(s.t) : ''].filter(Boolean).join(', ') || 'done';
+    if (s.t) return (kg ? kg + ', ' : '') + clock(s.t);
+    if (l.type === 'b') return (kg ? '+' + kg + ' × ' : '') + (s.r || '?') + (kg ? '' : s.r === 1 ? ' rep' : ' reps');
+    return kg ? kg + (s.r ? ' × ' + s.r : '') : s.r ? s.r + (s.r === 1 ? ' rep' : ' reps') : 'done';
+  }
+  /* '3 × 10 each side', '3 × 30 seconds', '3 × 1 minute' */
+  function scheme(text, l) {
+    var m = /(\d+)\s*[×x*]\s*(\d+)?\s*(.*)/i.exec(text || '') || [], n = Math.min(12, Math.max(1, +m[1] || 3)), v = +m[2] || null, out = { n: n, r: null, t: null };
+    if (/^min/i.test(m[3] || '')) out.t = v * 60; else if (/^(s\b|sec)/i.test(m[3] || '') || l.type === 't') out.t = v; else if (l.type !== 'c') out.r = v;
+    return out;
+  }
+  var schemeText = function (l, n, v) { return n + (v ? ' × ' + (l.type === 't' ? v + ' seconds' : v) : l.type === 'c' ? ' × any distance' : ' × as many as you can'); };
+  /* rename everywhere at once: in the sessions and in the library */
+  function rename(k, v) {
+    if (LD.liftById[k]) S.edit('lifts', k, { name: v });
+    if (planEx(k)) K.plansEdit(function (ps) { ps.forEach(function (p) { p.exercises.forEach(function (e) { if (e.k === k) e.name = v; }); }); });
+  }
+
+  /* ================= reading the log ================= */
+  function entries(w) {
+    if (w.log) return w.log;
+    var out = [];
+    for (var k in (w.sets || {})) {   /* the older one-weight log: count the sets the plan asked for */
+      var e = w.sets[k]; if (!e.d && !e.kg) continue;
+      var l = lift(k), p = planEx(k), sc = scheme(p && p.sets, l), one = {}, s = [];
+      if (e.kg) one.w = e.kg; if (sc.r) one.r = sc.r; if (sc.t) one.t = sc.t;
+      for (var i = 0; i < sc.n; i++) s.push(copy(one));
+      out.push({ k: k, s: s });
+    }
+    return out;
+  }
+  function title(w) {
+    if (w.name) return w.name;
+    if (w.kind === 'min') return C.workouts.minimum.name;
+    var p = C.workouts.allPlans.filter(function (q) { return q.id === w.plan; })[0];
+    return p ? p.name : 'Workout';
+  }
+  var working = function (s) { return s.y !== 'w'; };   /* warm-ups are kept but never counted */
+  var oneRep = function (s) { return s.w && s.r && s.r <= 12 ? (s.r === 1 ? s.w : s.w * (1 + s.r / 30)) : 0; };   /* Epley's estimate; it stops being useful past about 12 reps */
+  /* the best of each measure in a list of sets */
+  function best(l, list) {
+    var b = { w: 0, one: 0, r: 0, t: 0, m: 0, set: null };
+    list.filter(working).forEach(function (s) {
+      if (s.w && (s.w > b.w || (s.w === b.w && (s.r || 0) > (b.set ? b.set.r || 0 : 0)))) { b.w = s.w; b.set = s; }
+      b.one = Math.max(b.one, oneRep(s)); if (!s.w) b.r = Math.max(b.r, s.r || 0); b.t = Math.max(b.t, s.t || 0); b.m = Math.max(b.m, s.m || 0);
+    });
+    return b;
+  }
+  /* which records one set beats, given the best so far. A first time is a starting point, not a record. */
+  function beats(l, s, b) {
+    var out = [];
+    if (!b || !working(s)) return out;
+    if (s.w && b.w && s.w > b.w) out.push(['w', 'Heaviest', r1(s.w) + ' kg']);
+    else if (b.one && oneRep(s) > b.one + 0.05) out.push(['one', 'Best one-rep estimate', r1(oneRep(s)) + ' kg']);
+    if (!s.w && b.r && s.r > b.r) out.push(['r', 'Most reps', String(s.r)]);
+    if (b.t && s.t > b.t && l.type === 't') out.push(['t', 'Longest', clock(s.t)]);
+    if (b.m && s.m > b.m) out.push(['m', 'Furthest', s.m + ' km']);
+    return out;
+  }
+  function merge(a, b) { if (!a) return copy(b); return { w: Math.max(a.w, b.w), one: Math.max(a.one, b.one), r: Math.max(a.r, b.r), t: Math.max(a.t, b.t), m: Math.max(a.m, b.m), set: b.w > a.w ? b.set : a.set }; }
+
+  /* Every workout, oldest first, with its totals and records. Worked out once per draw. */
+  var memo = null;
+  function hist() {
+    if (memo) return memo;
+    var bests = {};
+    memo = Object.keys(S.state.days).filter(function (d) { return S.state.days[d].workout; }).sort().map(function (d) {
+      var w = S.state.days[d].workout, h = { d: d, w: w, name: title(w), secs: w.secs || 0, vol: 0, sets: 0, reps: 0, prs: [] };
+      h.ex = entries(w).map(function (e) {
+        var l = lift(e.k), good = e.s.filter(working), x = { k: e.k, l: l, s: e.s, n: good.length, note: e.n, vol: sum(good.map(function (s) { return (s.w || 0) * (s.r || 0); })), best: best(l, e.s) };
+        h.vol += x.vol; h.sets += x.n; h.reps += sum(good.map(function (s) { return s.r || 0; }));
+        if (bests[e.k]) ['w', 'one', 'r', 't', 'm'].forEach(function (f) {
+          var v = x.best[f], was = bests[e.k][f]; if (!v || !was || v <= was + (f === 'one' ? 0.05 : 0)) return;
+          if (f === 'one' && x.best.w > bests[e.k].w) return;   /* already a heaviest lift */
+          if (f === 't' && l.type !== 't') return;
+          h.prs.push({ k: e.k, f: f, say: { w: 'Heaviest', one: 'Best one-rep estimate', r: 'Most reps', t: 'Longest', m: 'Furthest' }[f], v: f === 't' ? clock(v) : f === 'r' ? String(v) : f === 'm' ? v + ' km' : r1(v) + ' kg' });
+        });
+        bests[e.k] = merge(bests[e.k], x.best);
+        return x;
+      });
+      return h;
+    });
+    memo.bests = bests;
+    setTimeout(function () { memo = null; }, 0);
+    return memo;
+  }
+  Y.hist = hist;
+  function lastTime(k, before) {
+    var a = hist();
+    for (var i = a.length - 1; i >= 0; i--) if (a[i].d < before) for (var j = 0; j < a[i].ex.length; j++) if (a[i].ex[j].k === k) return a[i].ex[j];
+    return null;
+  }
+  function bestBefore(k, before) { var b = null; hist().forEach(function (h) { if (h.d < before) h.ex.forEach(function (x) { if (x.k === k) b = merge(b, x.best); }); }); return b; }
+
+  /* sets per muscle: a main muscle gets one for each working set, a helping muscle half */
+  function muscles(exs) {
+    var o = {};
+    exs.forEach(function (x) { x.l.m.forEach(function (m) { o[m] = (o[m] || 0) + x.n; }); x.l.h.forEach(function (m) { o[m] = (o[m] || 0) + x.n / 2; }); });
+    return o;
+  }
+  /* sets per body part. An exercise counts once for a part, however many of its muscles it uses. */
+  function parts(exs) {
+    return C.bodyParts.map(function (p) {
+      return sum(exs.map(function (x) { return x.n * (x.l.m.some(function (m) { return p.m.indexOf(m) >= 0; }) ? 1 : x.l.h.some(function (m) { return p.m.indexOf(m) >= 0; }) ? 0.5 : 0); }));
+    });
+  }
+  var exOf = function (list) { return list.reduce(function (a, h) { return a.concat(h.ex); }, []); };
+  var since = function (n) { var from = D.add(D.today(), 1 - n); return hist().filter(function (h) { return h.d >= from && h.d <= D.today(); }); };
+
+  /* ================= the workout in progress ================= */
+  var KEY = 'grove.lift', lv = null, arm = null, ctx = null, awake = null;
+  try { lv = JSON.parse(localStorage.getItem(KEY)); } catch (e) {}
+  if (!lv || !lv.ex) lv = null;
+  function keep() { try { if (lv) localStorage.setItem(KEY, JSON.stringify(lv)); else localStorage.removeItem(KEY); } catch (e) {} }
+  Y.live = function () { return lv; };
+  var elapsed = function () { return lv.edit ? lv.secs || 0 : (Date.now() - lv.t0) / 1000; };
+  var liveEx = function () { return lv.ex.map(function (e) { var l = lift(e.k), d = e.s.filter(function (s) { return s.d && working(s); }); return { k: e.k, l: l, s: d, n: d.length, vol: sum(d.map(function (s) { return (s.w || 0) * (s.r || 0); })) }; }); };
+  var blankSets = function (n) { var a = []; while (n-- > 0) a.push({}); return a; };
+  function entryFor(k, n, v) { var l = lift(k), e = { k: k, s: blankSets(n || 3) }; if (v) e.g = l.type === 't' ? { t: v } : l.type === 'c' ? {} : { r: v }; return e; }
+  function fromPlan(p) { return p.exercises.map(function (e) { var sc = scheme(e.sets, lift(e.k)), x = entryFor(e.k, sc.n, sc.r || sc.t); if (e.rest != null) x.rest = e.rest; return x; }); }
+  function begin(o) {
+    if (lv) { U().toast(lv.edit ? 'Finish the changes you are making first.' : 'A workout is already running.'); show(); return; }
+    var n = new Date();
+    lv = { t0: Date.now(), date: D.today(), at: D.hour() * 60 + n.getMinutes(), plan: o.plan || '', kind: o.kind || 'full', name: o.name || 'Workout', ex: o.ex || [] };
+    for (var k in (o.more || {})) lv[k] = o.more[k];
+    arm = null; keep(); if (!lv.edit) { sound(); stayAwake(); tickOn(); }
+    O.close(true); show();
+  }
+  function show() { if (location.hash === '#/gym') { U().render(); window.scrollTo(0, 0); } else location.hash = '#/gym'; }
+  LD.actions['gym-start'] = function (d) {
+    if (d.kind === 'ready') { var r = K.one(C.readyMade, d.id); return begin({ name: r.name, plan: 'ready:' + r.id, ex: r.ex.map(function (x) { return entryFor(x[0], x[1], x[2]); }) }); }
+    if (d.kind === 'min') return begin({ name: C.workouts.minimum.name, plan: 'min', kind: 'min', ex: C.quickEx.map(function (x) { return entryFor(x[0], x[1], x[2]); }) });
+    if (d.kind === 'empty') return begin({ name: partOfDay() + ' workout' });
+    if (d.kind === 'again') { var w = S.day(d.id).workout; return begin({ name: title(w), plan: w.plan, kind: w.kind, ex: entries(w).map(function (e) { return { k: e.k, s: e.s.map(function (s) { return s.y ? { y: s.y } : {}; }) }; }) }); }
+    var p = K.one(C.workouts.plans, d.id || G.nextPlan(D.today()));
+    if (p) begin({ name: p.name, plan: p.id, ex: fromPlan(p) });
+  };
+  var partOfDay = function () { var h = D.hour(); return h < 12 ? 'Morning' : h < 18 ? 'Afternoon' : 'Evening'; };
+  /* change or fill in a workout that is already in the log */
+  function edit(date) {
+    var w = S.day(date).workout, log = w && entries(w), p = w && K.one(C.workouts.plans, w.plan);
+    var ex = log && log.length ? log.map(function (e) { return { k: e.k, note: e.n, s: e.s.map(function (s) { var c = copy(s); c.d = 1; return c; }) }; }) : p ? fromPlan(p) : w && w.kind === 'min' ? C.quickEx.map(function (x) { return entryFor(x[0], x[1], x[2]); }) : [];
+    begin({ name: w ? title(w) : 'Workout', plan: w ? w.plan : '', kind: w ? w.kind : 'full', ex: ex, more: { edit: date, date: date, secs: w ? w.secs || 0 : 1800, at: w ? w.at : undefined, note: w && w.note || '', fresh: !w } });
+  }
+  LD.actions['gym-edit'] = function (d) { edit(d.id); };
+
+  /* sound and screen. A phone only allows sound after a tap, so it is prepared when the workout starts. */
+  function sound() { if (!gym().sound) return; try { ctx = ctx || new (window.AudioContext || window.webkitAudioContext)(); if (ctx.state === 'suspended') ctx.resume(); } catch (e) {} }
+  function chime() {
+    if (navigator.vibrate) try { navigator.vibrate([180, 90, 180]); } catch (e) {}
+    if (!gym().sound || !ctx) return;
+    try {
+      [[660, 0], [880, 0.18], [1100, 0.36]].forEach(function (n) {
+        var o = ctx.createOscillator(), g = ctx.createGain(), t = ctx.currentTime + n[1];
+        o.frequency.value = n[0]; o.type = 'sine'; g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.25, t + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.4);
+        o.connect(g); g.connect(ctx.destination); o.start(t); o.stop(t + 0.45);
+      });
+    } catch (e) {}
+  }
+  function stayAwake() {
+    if (!lv || lv.edit || !gym().awake || !navigator.wakeLock || awake || document.hidden) return;
+    navigator.wakeLock.request('screen').then(function (x) { awake = x; x.addEventListener('release', function () { awake = null; }); if (!lv) x.release(); }).catch(function () {});
+  }
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) { stayAwake(); beat(); } });
+
+  /* rest after a set */
+  var restFor = function (e) { var p = planEx(e.k), l = lift(e.k); return e.rest != null ? e.rest : l.rest != null ? l.rest : p && p.rest != null ? p.rest : gym().rest; };
+  function rest(secs) { lv.rest = secs > 0 ? { end: Date.now() + secs * 1000, tot: secs } : null; keep(); bar(); }
+  LD.actions['gym-rest'] = function (d) {
+    sound(); if (!lv) return;
+    if (!+d.v) return rest(0);
+    var left = lv.rest ? (lv.rest.end - Date.now()) / 1000 : 0, n = Math.round(left + +d.v);
+    if (n <= 0) return rest(0);
+    lv.rest.end = Date.now() + n * 1000; lv.rest.tot = Math.max(lv.rest.tot, n); keep(); bar();
+  };
+
+  /* one clock for everything that counts */
+  var ticker = null;
+  function tickOn() { if (!ticker) ticker = setInterval(beat, 500); }
+  function beat() {
+    if (!lv || lv.edit) { clearInterval(ticker); ticker = null; bar(); return; }
+    if (lv.rest && Date.now() >= lv.rest.end) {
+      var late = Date.now() - lv.rest.end > 4000; lv.rest = null; keep();
+      if (!late) chime();
+      U().toast(late ? 'Your rest finished a while ago. Carry on when you are ready.' : 'Rest done. Next set when you are ready.');
+      bar();
+    }
+    if (document.hidden) return;
+    var t = clock(elapsed()), each = function (q, f) { Array.prototype.forEach.call(document.querySelectorAll(q), f); };
+    each('[data-gel]', function (el) { el.textContent = t; });
+    if (lv.rest) {
+      var left = Math.max(0, (lv.rest.end - Date.now()) / 1000);
+      each('[data-grest]', function (el) { el.textContent = clock(Math.ceil(left)); });
+      each('[data-grbar]', function (el) { el.style.width = (left / lv.rest.tot * 100).toFixed(1) + '%'; });
+    }
+    if (lv.sw) each('[data-gs="' + lv.sw.i + '|' + lv.sw.j + '|t"]', function (el) { el.value = clock((Date.now() - lv.sw.t0) / 1000); });
+  }
+  /* the bar at the foot of the screen: the rest countdown, or the way back to a running workout from another page */
+  function bar() {
+    var el = document.getElementById('liftbar'), onPage = /^#\/gym$/.test(location.hash), want = lv && !lv.edit && (lv.rest || !onPage), h = '';
+    document.body.classList.toggle('haslift', !!want);
+    if (!want) { if (el) el.remove(); return; }
+    if (!el) { el = document.createElement('div'); el.id = 'liftbar'; document.body.appendChild(el); }
+    if (lv.rest) {
+      var left = Math.max(0, (lv.rest.end - Date.now()) / 1000);
+      h = '<div class="lbtrack"><i data-grbar style="width:' + (left / lv.rest.tot * 100).toFixed(1) + '%"></i></div><div class="lbin"><span class="lbl">Rest</span><b data-grest role="timer">' + clock(Math.ceil(left)) + '</b><span class="sp"></span>' +
+        '<button class="btn sm" data-act="gym-rest" data-v="-15" aria-label="15 seconds less">−15</button><button class="btn sm" data-act="gym-rest" data-v="15" aria-label="15 seconds more">+15</button><button class="btn sm primary" data-act="gym-rest" data-v="0">Skip</button>' + (onPage ? '' : '<a class="btn sm" href="#/gym">Open</a>') + '</div>';
+    } else h = '<div class="lbin"><span class="lbl">' + esc(lv.name) + '</span><b data-gel>' + clock(elapsed()) + '</b><span class="sp"></span><a class="btn sm primary" href="#/gym">Back to it</a></div>';
+    el.innerHTML = h;
+  }
+  Y.after = function () { bar(); if (lv && !lv.edit) { tickOn(); stayAwake(); } };
+
+  /* ---- sets ---- */
+  var at = function (d) { return { e: lv.ex[+d.i], s: lv.ex[+d.i] && lv.ex[+d.i].s[+d.j] }; };
+  /* what an empty box stands for: the set above, the same set last time, or the target */
+  function ghost(e, j) {
+    var l = lift(e.k), p = lastTime(e.k, lv.date), o = {}, from = p && (p.s[j] || p.s[p.s.length - 1]), up = null, i;
+    for (i = j - 1; i >= 0 && !up; i--) if (e.s[i].d && working(e.s[i]) && working(e.s[j])) up = e.s[i];
+    cols(l).forEach(function (c) { var v = up && up[c] || from && from[c] || e.g && e.g[c]; if (v) o[c] = v; });
+    return o;
+  }
+  function tickSet(i, j) {
+    var e = lv.ex[i], s = e.s[j], l = lift(e.k), g = ghost(e, j);
+    if (lv.sw && lv.sw.i === i && lv.sw.j === j) { s.t = Math.max(1, Math.round((Date.now() - lv.sw.t0) / 1000)); lv.sw = null; }
+    if (s.d) { delete s.d; delete s.p; keep(); return; }
+    cols(l).forEach(function (c) { if (s[c] == null && g[c]) s[c] = g[c]; });
+    s.d = lv.edit ? 1 : Math.max(1, Math.round(elapsed()));
+    if (lv.edit) { keep(); return; }
+    var b = bestBefore(e.k, lv.date), now = b && merge(b, best(l, e.s.filter(function (x) { return x.d && x !== s; }))), got = beats(l, s, now);
+    if (got.length) { s.p = 1; U().toast('New record. ' + name(e.k) + ', ' + got[0][1].toLowerCase() + ': ' + got[0][2]); }
+    var left = lv.ex.some(function (x) { return x.s.some(function (y) { return !y.d; }); });
+    if (gym().auto && !e.ss && left) rest(restFor(e));
+    keep();
+  }
+  LD.actions['gym-tick'] = function (d) { sound(); tickSet(+d.i, +d.j); paint(); };
+  LD.actions['gym-sw'] = function (d) {   /* the little stopwatch on a timed set */
+    sound();
+    if (lv.sw && lv.sw.i === +d.i && lv.sw.j === +d.j) tickSet(+d.i, +d.j);
+    else { lv.sw = { i: +d.i, j: +d.j, t0: Date.now() }; lv.rest = null; keep(); bar(); }
+    paint();
+  };
+  LD.actions['gym-prev'] = function (d) { var x = at(d), p = lastTime(x.e.k, lv.date), from = p && (p.s[+d.j] || p.s[p.s.length - 1]); if (from) cols(lift(x.e.k)).forEach(function (c) { if (from[c]) x.s[c] = from[c]; }); keep(); paint(); };
+  LD.actions['gym-addset'] = function (d) { lv.ex[+d.i].s.push({}); keep(); paint(); };
+  LD.actions['gym-addex'] = function () { picker({ title: 'Add exercises', have: lv.ex.map(function (e) { return e.k; }), done: function (list) { list.forEach(function (k) { var p = lastTime(k, lv.date); lv.ex.push(entryFor(k, p ? p.s.length : 3)); }); keep(); U().render(); } }); };
+  function twice(key, fn) { if (arm === key) { arm = null; fn(); return; } arm = key; paint(); setTimeout(function () { if (arm === key) { arm = null; if (lv) paint(); } }, 5000); }
+  LD.actions['gym-discard'] = function () { twice('discard', function () { var e = lv.edit; end(); U().render(); U().toast(e ? 'Left as it was' : 'Workout thrown away. Nothing was logged.'); }); };
+  function end() { lv = null; keep(); if (awake) try { awake.release(); } catch (e) {} bar(); }
+  /* typing in a set: kept as you type, tidied when you leave the box, and nothing on the page moves */
+  document.addEventListener('input', function (e) {
+    var d = e.target.dataset;
+    if (d.gs && lv) { var p = d.gs.split('|'), s = lv.ex[+p[0]] && lv.ex[+p[0]].s[+p[1]], v = p[2] === 't' ? readTime(e.target.value) : parseFloat(String(e.target.value).replace(',', '.')); if (!s) return; if (v > 0 && v < 100000) s[p[2]] = p[2] === 'r' ? Math.round(v) : Math.round(v * 100) / 100; else delete s[p[2]]; keep(); }
+    if (d.gq !== undefined) { V.q = e.target.value; filter(); }
+  });
+  var earlier = LD.onChange;
+  LD.onChange = function (el, d) {
+    if (d.gs) { var p = d.gs.split('|'), s = lv && lv.ex[+p[0]] && lv.ex[+p[0]].s[+p[1]]; if (s && p[2] === 't') el.value = s.t ? clock(s.t) : ''; if (s && s.d) totals(); return true; }
+    if (d.gq !== undefined) return true;
+    if (d.gf) {
+      if (!lv) return true;
+      if (d.gf === 'mins') { var m = parseInt(el.value, 10); if (m >= 1 && m <= 600) lv.len = m * 60; else el.value = Math.round((lv.len || 60) / 60); }
+      else if (d.gf === 'upd') lv.upd = el.checked;
+      else if (d.gf === 'name') { lv.name = el.value.trim().slice(0, 50) || lv.name; el.value = lv.name; }
+      else lv[d.gf] = el.value.trim().slice(0, 400);
+      keep(); return true;
+    }
+    if (d.gsel) { V[d.gsel] = el.value; filter(); return true; }
+    return earlier ? earlier(el, d) : false;
+  };
+  document.addEventListener('keydown', function (e) { if (e.key === 'Enter' && e.target.dataset && e.target.dataset.gs) e.target.blur(); });
+
+  /* ---- drawing it ---- */
+  var TYPE = { w: 'W', d: 'D', f: 'F' }, TYPES = [['', 'Normal set'], ['w', 'Warm-up (not counted)'], ['d', 'Drop set'], ['f', 'To failure']];
+  function liveTotals() { var x = liveEx(), n = sum(lv.ex.map(function (e) { return e.s.length; })), done = sum(lv.ex.map(function (e) { return e.s.filter(function (s) { return s.d; }).length; })); return { vol: sum(x.map(function (e) { return e.vol; })), done: done, n: n }; }
+  function totals() { var t = liveTotals(); Array.prototype.forEach.call(document.querySelectorAll('[data-gvol]'), function (el) { el.textContent = num(t.vol); }); }
+  function exCard(e, i) {
+    var l = lift(e.k), c = cols(l), prev = lastTime(e.k, lv.date), n = 0, run = lv.sw && lv.sw.i === i, timed = l.type === 't', nm = name(e.k), all = e.s.length && e.s.every(function (s) { return s.d; });
+    return '<div class="lex' + (all ? ' complete' : '') + (e.ss ? ' ss' : '') + '"><header><a href="#/gym/x/' + esc(e.k) + '">' + esc(nm) + '</a>' + O.dots('liveex', i, nm, true) + '</header>' +
+      '<p class="sub">' + [l.m.length ? muscleNames(l.m) : '', prev ? 'Last time: ' + setText(l, prev.best.set || prev.s[0]) : 'First time', e.ss ? 'Superset with the next one' : ''].filter(Boolean).join(' · ') + '</p>' + (e.note ? '<p class="lnote">' + esc(e.note) + '</p>' : '') +
+      '<div class="sets c' + c.length + (timed ? ' timed' : '') + '"><div class="srow head"><span>Set</span><span>Last time</span>' + c.map(function (x) { return '<span>' + (x === 'w' && l.type === 'b' ? '+kg' : HEAD[x]) + '</span>'; }).join('') + (timed ? '<span></span>' : '') + '<span>Done</span></div>' +
+      e.s.map(function (s, j) {
+        var g = ghost(e, j), p = prev && (prev.s[j] || null), lab = TYPE[s.y] || ++n, id = i + '|' + j, go = run && lv.sw.j === j;
+        return '<div class="srow' + (s.d ? ' done' : '') + (s.y === 'w' ? ' warm' : '') + '"><button class="sno" data-act="opt" data-kind="liveset" data-id="' + id + '" aria-label="Set ' + (j + 1) + ' options">' + lab + '</button>' +
+          (p ? '<button class="sprev" data-act="gym-prev" data-i="' + i + '" data-j="' + j + '" aria-label="Use last time: ' + esc(setText(l, p)) + '">' + esc(setText(l, p)) + '</button>' : '<span class="sprev">–</span>') +
+          c.map(function (x) {
+            var v = s[x], gh = g[x], t = x === 't';
+            return '<input ' + 'type="text" inputmode="' + (x === 'r' ? 'numeric' : 'decimal') + '"' + ' data-gs="' + id + '|' + x + '" data-key="gs-' + id + x + '" value="' + (v ? t ? clock(v) : v : '') + '" placeholder="' + (gh ? t ? clock(gh) : gh : t ? '0:00' : x === 'w' && l.type === 'b' ? '0' : '–') + '" aria-label="' + esc(nm) + ', set ' + (j + 1) + ', ' + { w: 'kilograms', r: 'reps', t: 'time', m: 'kilometres' }[x] + '" autocomplete="off">';
+          }).join('') + (timed ? '<button class="ssw' + (go ? ' on' : '') + '" data-act="gym-sw" data-i="' + i + '" data-j="' + j + '" data-key="sw-' + id + '" aria-label="' + (go ? 'Stop the stopwatch' : 'Start the stopwatch') + '">' + U().icon(go ? 'stop' : 'play') + '</button>' : '') +
+          '<button class="stick" role="checkbox" aria-checked="' + !!s.d + '" data-act="gym-tick" data-i="' + i + '" data-j="' + j + '" data-key="gt-' + id + '" aria-label="Set ' + (j + 1) + ' done">' + (s.p ? U().icon('star') : U().icon('check')) + '</button></div>';
+      }).join('') + '</div><button class="addlink" data-act="gym-addset" data-i="' + i + '">+ Add a set</button></div>';
+  }
+  function livePanel() {
+    var t = liveTotals(), ui = U();
+    if (lv.end) return review();
+    return '<section class="live" id="live"><div class="livehead"><div class="lt1"><h2>' + esc(lv.name) + '</h2><p class="sub">' + (lv.edit ? 'Filling in ' + D.fmt(lv.edit) + '. Tick the sets you did.' : 'Numbers in grey are from last time. Tick a set to use them.') + '</p></div>' +
+      '<div class="lstats">' + (lv.edit ? '' : '<div><b data-gel role="timer">' + clock(elapsed()) + '</b><span>Time</span></div>') + '<div><b><span data-gvol>' + num(t.vol) + '</span> <small>kg</small></b><span>Lifted</span></div><div><b>' + t.done + '<small>/' + t.n + '</small></b><span>Sets</span></div>' +
+      '<button class="btn primary" data-act="gym-finish" data-key="g-fin">' + (lv.edit ? 'Next' : 'Finish') + '</button></div></div>' +
+      (lv.ex.length ? '<div class="lexs">' + lv.ex.map(exCard).join('') + '</div>' : '<p class="empty">Nothing here yet. Add your first exercise.</p>') +
+      '<div class="btnrow lfoot"><button class="btn" data-act="gym-addex">' + ui.icon('gym') + ' Add exercise</button>' + (lv.edit || lv.rest ? '' : '<button class="btn ghost" data-act="gym-restnow">Start a rest</button>') + '<button class="btn ghost" data-act="gym-discard" data-key="g-dis">' + (arm === 'discard' ? 'Tap again to ' + (lv.edit ? 'leave it as it was' : 'throw it away') : lv.edit ? 'Cancel' : 'Discard') + '</button></div></section>';
+  }
+  LD.actions['gym-restnow'] = function () { sound(); rest(gym().rest || 90); paint(); };
+  /* redraw just the workout, so ticking a set never redraws the charts below */
+  function paint() {
+    var el = document.getElementById('live'); if (!el) { U().render(); return; }
+    var a = document.activeElement, key = a && a.dataset && a.dataset.key;
+    el.outerHTML = livePanel();
+    var b = key && document.querySelector('#live [data-key="' + key + '"]'); if (b) b.focus({ preventScroll: true });
+    if (V.range === 'now') { var m = document.querySelector('[data-card="body"] .bodywrap'); if (m) m.outerHTML = bodyWrap(); }
+  }
+  Y.paint = paint;
+
+  /* ---- finishing ---- */
+  LD.actions['gym-finish'] = function () {
+    var last = Math.max.apply(null, [0].concat(lv.ex.map(function (e) { return Math.max.apply(null, [0].concat(e.s.map(function (s) { return s.d || 0; }))); }))), el = elapsed();
+    lv.rest = null; lv.sw = null; lv.forgot = !lv.edit && last > 0 && el - last > 1200;   /* finished long after the last set: it was probably left running */
+    lv.len = lv.edit ? lv.secs || 1800 : Math.max(60, Math.round(lv.forgot ? last + 60 : el)); lv.end = 1; lv.upd = false; keep(); bar(); paint(); window.scrollTo(0, 0);
+  };
+  LD.actions['gym-back'] = function () { delete lv.end; keep(); paint(); };
+  LD.actions['gym-tickall'] = function () { lv.ex.forEach(function (e) { e.s.forEach(function (s, j) { if (!s.d) { var g = ghost(e, j); cols(lift(e.k)).forEach(function (c) { if (s[c] == null && g[c]) s[c] = g[c]; }); s.d = 1; } }); }); keep(); paint(); };
+  function doneLog() {
+    return lv.ex.map(function (e) {
+      var x = { k: e.k, s: e.s.filter(function (s) { return s.d; }).map(function (s) { var c = {}; ['w', 'r', 't', 'm', 'y'].forEach(function (f) { if (s[f]) c[f] = s[f]; }); return c; }) };
+      if (e.note) x.n = e.note; return x;
+    }).filter(function (x) { return x.s.length; });
+  }
+  /* does the session differ from the saved plan it came from? */
+  function changed() {
+    var p = K.one(C.workouts.plans, lv.plan); if (!p) return false;
+    var a = p.exercises.map(function (e) { return e.k + scheme(e.sets, lift(e.k)).n; }).join(), b = lv.ex.map(function (e) { return e.k + e.s.filter(working).length; }).join();
+    return a !== b;
+  }
+  function review() {
+    var x = liveEx().filter(function (e) { return e.n; }), t = liveTotals(), log = doneLog(), p = K.one(C.workouts.plans, lv.plan), had = S.day(lv.date).workout, prs = sum(lv.ex.map(function (e) { return e.s.filter(function (s) { return s.p && s.d; }).length; }));
+    var miss = t.n - t.done, mus = muscles(x), xp = had && !lv.edit ? 0 : had ? 0 : S.xp(lv.kind === 'min' ? 'workoutMin' : 'workoutFull');
+    return '<section class="live rev" id="live"><div class="livehead"><div class="lt1"><h2>' + (log.length ? lv.edit ? 'Check and save' : 'Good work' : 'Nothing is ticked yet') + '</h2><p class="sub">' +
+      (log.length ? miss ? miss + (miss === 1 ? ' set was' : ' sets were') + ' not ticked, so ' + (miss === 1 ? 'it is' : 'they are') + ' left out.' : 'Every set ticked.' : 'Go back and tick a set, or tick them all here.') + '</p></div></div>' +
+      '<div class="revgrid"><div><div class="tiles in">' + U().tile('Lifted', num(t.vol) + ' <small>kg</small>') + U().tile('Sets', String(sum(x.map(function (e) { return e.n; })))) + U().tile('Records', String(prs)) + '</div>' +
+      '<div class="fields"><div class="fld full"><label for="gf-name">Name</label><input id="gf-name" type="text" maxlength="50" data-gf="name" value="' + esc(lv.name) + '"></div>' +
+      '<div class="fld"><label for="gf-mins">Minutes</label><input id="gf-mins" type="number" inputmode="numeric" min="1" max="600" data-gf="mins" value="' + Math.round(lv.len / 60) + '">' + (lv.forgot ? '<small>Looks like it was left running, so this stops at your last set. Change it if that is wrong.</small>' : '') + '</div>' +
+      '<div class="fld full"><label for="gf-note">Note (optional)</label><textarea id="gf-note" rows="2" data-gf="note">' + esc(lv.note || '') + '</textarea></div></div>' +
+      (!lv.edit && log.length && (p ? changed() : !lv.plan || lv.plan.indexOf('ready:') === 0) ? '<label class="sw"><span class="nm">' + (p ? 'Save these changes to ' + esc(p.name) : 'Keep this as one of my workouts') + '<small>' + (p ? 'Next time starts with the same exercises and number of sets.' : 'It joins your list, ready to start again.') + '</small></span><input type="checkbox" data-gf="upd"' + (lv.upd ? ' checked' : '') + '></label>' : '') +
+      '</div><div class="revbody">' + B.svg('front', { fill: function (m) { return B.ramp[lvl(mus[m] || 0, 'now')]; } }) + B.svg('back', { fill: function (m) { return B.ramp[lvl(mus[m] || 0, 'now')]; } }) + '</div></div>' +
+      '<div class="btnrow lfoot">' + (log.length ? '<button class="btn primary" data-act="gym-save" data-key="g-save">Save workout' + (xp ? ' · +' + xp + ' XP' : '') + '</button>' : '') + (miss ? '<button class="btn" data-act="gym-tickall">' + (log.length ? 'Tick the rest too' : 'Tick them all') + '</button>' : '') + '<button class="btn ghost" data-act="gym-back">' + (lv.edit ? 'Back' : 'Keep going') + '</button></div></section>';
+  }
+  LD.actions['gym-save'] = function (d, ev) {
+    var log = doneLog(), me = lv, p = K.one(C.workouts.plans, me.plan); if (!log.length) return;
+    U().act(function () {
+      var day = S.day(me.date, true), had = day.workout, w = { kind: me.kind, plan: me.plan || 'own', name: me.name, secs: me.len, log: log };
+      if (me.at != null) w.at = me.at; if (me.note) w.note = me.note;
+      if (had && !me.edit) {   /* a second session on one day joins the first */
+        var old = entries(had), by = {};
+        old = copy(old); old.forEach(function (e) { by[e.k] = e; });
+        log.forEach(function (e) { if (by[e.k]) by[e.k].s = by[e.k].s.concat(e.s); else old.push(e); });
+        w.log = old; w.secs = (had.secs || 0) + me.len; if (had.log) { w.name = title(had); w.plan = had.plan; if (had.at != null) w.at = had.at; } if (had.kind === 'full') w.kind = 'full'; if (had.note) w.note = had.note + (me.note ? '\n' + me.note : '');
+      }
+      day.workout = w;
+      if (me.upd && p) K.plansEdit(function (ps) {
+        var q = K.one(ps, p.id), was = {}; q.exercises.forEach(function (e) { was[e.k] = e; e.removed = true; });
+        var rest0 = q.exercises.filter(function (e) { return !me.ex.some(function (x) { return x.k === e.k; }); });
+        q.exercises = me.ex.map(function (x) { return planRow(x, was[x.k]); }).concat(rest0);
+      });
+      else if (me.upd) K.plansEdit(function (ps) { ps.push({ id: K.newId('p'), name: me.name, turn: false, exercises: me.ex.map(function (x) { return planRow(x); }) }); });
+      S.save(); end();
+    }, ev);
+    window.scrollTo(0, 0);
+    U().toast(me.edit ? 'Saved' : 'Workout saved: ' + mins(me.len) + ', ' + sum(log.map(function (e) { return e.s.length; })) + ' sets');
+  };
+  function planRow(x, was) {
+    var l = lift(x.k), n = x.s.filter(working).length || 1, o = was ? copy(was) : { k: x.k, name: name(x.k), kit: eqName(l).toLowerCase() }, f = x.s.filter(working)[0] || {};
+    delete o.removed; if (!was || scheme(was.sets, l).n !== n) o.sets = was ? String(was.sets).replace(/^\s*\d+/, n) : schemeText(l, n, l.type === 't' ? f.t : f.r); if (x.rest != null) o.rest = x.rest;
+    return o;
+  }
+
+  /* ---- panels for the running workout ---- */
+  function redo(fn) { return function (v) { fn(v); keep(); }; }
+  K.KIND.liveset = function (id) {
+    if (!lv) return null; var p = id.split('|'), e = lv.ex[+p[0]], s = e && e.s[+p[1]]; if (!s) return null;
+    return { title: 'Set ' + (+p[1] + 1) + ', ' + name(e.k), html: fields(F({ label: 'Kind of set', type: 'select', full: true, value: s.y || '', opts: TYPES, set: redo(function (v) { if (v) s.y = v; else delete s.y; }) })) +
+      K.btns(Btn('Copy this set', function () { var c = copy(s); delete c.d; delete c.p; e.s.splice(+p[1] + 1, 0, c); keep(); O.close(true); paint(); }), Btn('Remove this set', function () { e.s.splice(+p[1], 1); lv.sw = null; keep(); O.close(true); paint(); }, 'danger')) };
+  };
+  var restOpts = [['', 'Usual'], ['0', 'No rest timer'], ['30', '30 seconds'], ['45', '45 seconds'], ['60', '1 minute'], ['75', '1:15'], ['90', '1:30'], ['120', '2 minutes'], ['150', '2:30'], ['180', '3 minutes'], ['240', '4 minutes'], ['300', '5 minutes']];
+  K.KIND.liveex = function (id) {
+    if (!lv) return null; var i = +id, e = lv.ex[i], l = e && lift(e.k); if (!e) return null;
+    var move = function (how, other) { var a = lv.ex.map(function (_, k) { return String(k); }), o = K.shuffle(a, a, String(i), how, other); lv.ex = o.map(function (k) { return lv.ex[+k]; }); lv.sw = null; i = lv.ex.indexOf(e); keep(); };
+    return { title: name(e.k), sub: 'In this workout. ' + (l.tip ? esc(l.tip) : ''), html:
+      K.btns(Btn('Swap for another', function () { picker({ title: 'Swap ' + name(e.k) + ' for', one: true, like: l, have: lv.ex.map(function (x) { return x.k; }), done: function (list) { var left = e.s.filter(function (s) { return s.d; }); if (left.length) { lv.ex.splice(i + 1, 0, entryFor(list[0], Math.max(1, e.s.length - left.length))); e.s = left; } else lv.ex[i] = entryFor(list[0], e.s.length); lv.sw = null; keep(); O.close(true); U().render(); } }); }),
+        Btn('Add a warm-up set', function () { e.s.unshift({ y: 'w' }); keep(); O.close(true); paint(); }), Btn('Tick every set', function () { e.s.forEach(function (s, j) { if (!s.d) tickSet(i, j); }); rest(0); O.close(true); paint(); })) +
+      fields(F({ label: 'Note', type: 'text', full: true, blank: true, len: 140, value: e.note, hold: 'Seat height, grip, how it felt', set: redo(function (v) { if (v) e.note = v; else delete e.note; }) }),
+        F({ label: 'Rest after a set', type: 'select', value: e.rest == null ? '' : String(e.rest), opts: restOpts, set: redo(function (v) { if (v === '') delete e.rest; else e.rest = +v; }) })) +
+      (i < lv.ex.length - 1 ? F({ label: 'Superset with the next one', type: 'switch', value: !!e.ss, set: redo(function (v) { if (v) e.ss = 1; else delete e.ss; }), note: 'Go straight to the next exercise, with no rest in between.' }) : '') +
+      K.place(lv.ex.map(function (x, k) { return { id: String(k), name: name(x.k) }; }), String(i), 'exercises', move) +
+      K.group('More', K.btns(Btn('Everything about this exercise', function () { O.close(true); location.hash = '#/gym/x/' + e.k; }), Btn('Take it out', function () { lv.ex.splice(i, 1); lv.sw = null; keep(); O.close(true); U().render(); }, 'danger'))) };
+  };
+
+  /* ================= choosing exercises ================= */
+  var V = { q: '', mus: '', eq: '', range: '7', m: null };
+  var haveIt = function (l) { return !l.eq || gym().have.indexOf(l.eq) >= 0; };
+  function library() { return C.lifts.filter(function (x) { return !x.removed; }).sort(function (a, b) { return a.name < b.name ? -1 : 1; }); }
+  function finder(id) {
+    return '<div class="finder"><input type="search" id="' + id + '" data-gq data-key="' + id + '" placeholder="Search exercises" aria-label="Search exercises" value="' + esc(V.q) + '" autocomplete="off">' +
+      '<select data-gsel="mus" aria-label="Muscle"><option value="">Any muscle</option>' + Object.keys(C.muscles).map(function (m) { return '<option value="' + m + '"' + (V.mus === m ? ' selected' : '') + '>' + C.muscles[m] + '</option>'; }).join('') + '</select>' +
+      '<select data-gsel="eq" aria-label="Equipment"><option value="">Any equipment</option><option value="mine"' + (V.eq === 'mine' ? ' selected' : '') + '>What I have</option>' + Object.keys(C.equipment).map(function (m) { return '<option value="' + m + '"' + (V.eq === m ? ' selected' : '') + '>' + C.equipment[m] + '</option>'; }).join('') + '</select></div>';
+  }
+  function fits(l) {
+    var words = V.q.toLowerCase().split(/\s+/).filter(Boolean), text = (l.name + ' ' + muscleNames(l.m) + ' ' + eqName(l)).toLowerCase().replace(/[-’']/g, ' ');
+    return words.every(function (w) { return text.indexOf(w.replace(/[-’']/g, ' ')) >= 0; }) && (!V.mus || l.m.indexOf(V.mus) >= 0 || l.h.indexOf(V.mus) >= 0) && (!V.eq || (V.eq === 'mine' ? haveIt(l) : l.eq === V.eq));
+  }
+  function filter() {   /* hide rows rather than redraw, so typing is never interrupted */
+    Array.prototype.forEach.call(document.querySelectorAll('[data-glist]'), function (box) {
+      var n = 0;
+      Array.prototype.forEach.call(box.querySelectorAll('[data-lift]'), function (el) { var ok = fits(LD.liftById[el.dataset.lift]); el.hidden = !ok; if (ok) n++; });
+      var none = box.querySelector('.none'); if (none) none.hidden = n > 0;
+    });
+  }
+  var pick = null;
+  /* o: title, one (choose a single one), like (suggest the same muscles first), have (already in the list), done(ids) */
+  function picker(o) {
+    pick = { o: o, sel: [] }; V.q = ''; V.mus = ''; V.eq = '';
+    K.open(function () {
+      var used = {}, all = library(), score = function (l) { return o.like ? l.m.filter(function (m) { return o.like.m.indexOf(m) >= 0; }).length * 2 + (haveIt(l) ? 1 : 0) : used[l.id] ? 1 : 0; };
+      exOf(hist()).forEach(function (x) { used[x.k] = 1; });
+      all = all.filter(function (l) { return o.have.indexOf(l.id) < 0; });
+      var top = all.filter(function (l) { return o.like ? score(l) >= 2 : score(l); }).sort(function (a, b) { return score(b) - score(a); }).slice(0, o.like ? 12 : 99);
+      var rest = all.filter(function (l) { return top.indexOf(l) < 0; });
+      var row = function (l) { var on = pick.sel.indexOf(l.id) >= 0; return '<button type="button" class="optlink lrow' + (on ? ' on' : '') + '" data-act="gym-pick" data-v="' + esc(l.id) + '" data-lift="' + esc(l.id) + '" aria-pressed="' + on + '"' + (fits(l) ? '' : ' hidden') + '><span>' + esc(l.name) + '<small>' + [muscleNames(l.m), eqName(l)].filter(Boolean).join(' · ') + '</small></span><b>' + (o.one ? '›' : on ? '✓' : '+') + '</b></button>'; };
+      return { title: o.title, html: finder('pickq') + '<div data-glist class="plist">' + (top.length ? '<p class="grp">' + (o.like ? 'Works the same muscles' : 'Done before') + '</p>' + top.map(row).join('') + '<p class="grp">Everything else</p>' : '') + rest.map(row).join('') + '<p class="empty none" hidden>No match. You can make your own below.</p></div>' +
+        '<div class="pickfoot">' + Btn('Make a new exercise', function () { make(V.q, function (k) { if (o.one) { pick = null; o.done([k]); } else { pick.sel.push(k); K.draw(); } }); }, 'ghost') + (o.one ? '' : '<button type="button" class="btn primary" data-act="gym-picked"' + (pick.sel.length ? '' : ' disabled') + '>Add' + (pick.sel.length ? ' ' + pick.sel.length : '') + '</button>') + '</div>' };
+    });
+  }
+  LD.actions['gym-pick'] = function (d, e) {
+    if (!pick) return;
+    if (pick.o.one) { var o = pick.o; pick = null; return o.done([d.v]); }
+    var i = pick.sel.indexOf(d.v), el = e.target.closest('.lrow'), on = i < 0, b = document.querySelector('[data-act="gym-picked"]');
+    if (on) pick.sel.push(d.v); else pick.sel.splice(i, 1);
+    el.classList.toggle('on', on); el.setAttribute('aria-pressed', on); el.querySelector('b').textContent = on ? '✓' : '+';
+    b.disabled = !pick.sel.length; b.textContent = 'Add' + (pick.sel.length ? ' ' + pick.sel.length : '');
+  };
+  LD.actions['gym-picked'] = function () { var p = pick; pick = null; if (p && p.sel.length) { O.close(true); p.o.done(p.sel); } };
+  /* Done at the top of the picker keeps what was ticked; tapping outside drops it */
+  var shut = LD.actions['opt-close'];
+  LD.actions['opt-close'] = function (d, e) {
+    var open = document.querySelector('.sheet [data-act="gym-picked"]'), btn = e && e.target && e.target.closest && e.target.closest('.btn');
+    if (pick && open && btn && pick.sel.length) return LD.actions['gym-picked']();
+    pick = null; shut(d, e);
+  };
+  function make(text, then) {
+    var id = K.newId('l'), nm = (text || '').trim().slice(0, 50);
+    S.state.settings.custom.lifts.push({ id: id, name: nm ? nm[0].toUpperCase() + nm.slice(1) : 'New exercise', eq: 'bodyweight', type: 'w', m: [], h: [], tip: '' }); S.save();
+    V.q = ''; if (then) then(id); K.open(function () { return K.KIND.lifts(id); });
+  }
+  K.ADD.lifts = function () { make(''); U().render(); };
+
+  /* everything about one exercise in the library */
+  K.KIND.lifts = function (id) {
+    var l = LD.liftById[id]; if (!l || l.removed) return null;
+    var used = exOf(hist()).some(function (x) { return x.k === id; }), mine = S.own('lifts', id), ed = function (k) { return function (v) { var o = {}; o[k] = v; S.edit('lifts', id, o); }; };
+    var chips = function (key, other) {
+      return '<div class="chips wrap">' + Object.keys(C.muscles).map(function (m) {
+        var on = l[key].indexOf(m) >= 0;
+        return Btn(C.muscles[m], function () { var o = {}; o[key] = on ? l[key].filter(function (x) { return x !== m; }) : l[key].concat([m]); if (!on) o[other] = l[other].filter(function (x) { return x !== m; }); S.edit('lifts', id, o); K.refresh(); }, on ? 'on' : 'ghost');
+      }).join('') + '</div>';
+    };
+    return { title: name(id), sub: 'An exercise in your library.', html:
+      fields(F({ label: 'Name', type: 'text', full: true, len: 50, value: name(id), set: function (v) { rename(id, v); }, note: 'Renaming keeps its history.' }),
+        F({ label: 'Equipment', type: 'select', value: l.eq, opts: Object.keys(C.equipment).map(function (k) { return [k, C.equipment[k]]; }), set: ed('eq') }),
+        mine && !used ? F({ label: 'What to log', type: 'select', value: l.type, opts: [['w', 'Weight and reps'], ['b', 'Reps'], ['t', 'Time'], ['c', 'Distance and time']], set: ed('type'), note: 'Fixed once you have logged it.' }) : '',
+        F({ label: 'Rest after a set', type: 'select', value: l.rest == null ? '' : String(l.rest), opts: restOpts, set: function (v) { S.edit('lifts', id, { rest: v === '' ? null : +v }); } }),
+        F({ label: 'A cue to remember', type: 'text', full: true, blank: true, len: 140, value: l.tip, set: ed('tip') })) +
+      K.group('Main muscles', chips('m', 'h')) + K.group('Helping muscles (count half)', chips('h', 'm')) +
+      K.group('More', K.btns(Btn('See its history', function () { O.close(true); location.hash = '#/gym/x/' + id; }), K.edited('lifts', id), Btn('Delete', function () { K.change('Deleted: ' + name(id), function () { S.remove('lifts', id); }); K.pop(); }, 'danger')) + K.hint('Deleting hides it from the library. Workouts that used it keep it.')) };
+  };
+
+  /* ================= your workouts and their panels ================= */
+  function addTo(pid) {
+    var p = K.one(C.workouts.plans, pid);
+    picker({ title: 'Add to ' + p.name, have: p.exercises.map(function (e) { return e.k; }), done: function (list) {
+      K.plansEdit(function (ps) { var q = K.one(ps, pid); list.forEach(function (k) { var l = lift(k); q.exercises = q.exercises.filter(function (e) { return e.k !== k; }); q.exercises.push({ k: k, name: name(k), sets: schemeText(l, 3, l.type === 't' ? 30 : l.type === 'c' ? 0 : 10), kit: eqName(l).toLowerCase() }); }); });
+      U().render(); K.open(function () { return K.KIND.plans(pid); });
+    } });
+  }
+  K.ADD.exercises = addTo;
+  K.ADD.plans = function () { var id = K.newId('p'); K.plansEdit(function (ps) { ps.push({ id: id, name: 'New workout', turn: false, exercises: [] }); }); K.start('plans', id); };
+  K.KIND.plans = function (id) {
+    var p = K.one(C.workouts.plans, id), today = D.today(), next = p && G.nextPlan(today) === id; if (!p) return null;
+    return { title: p.name, sub: next ? 'Next up.' : p.turn === false ? 'One of your workouts. Start it whenever you like.' : 'It takes turns with your other sessions. This one is not next.', html:
+      fields(F({ label: 'Name', type: 'text', full: true, len: 50, value: p.name, set: function (v) { K.plansEdit(function (ps) { K.one(ps, id).name = v; }); } })) +
+      F({ label: 'Takes turns', type: 'switch', value: p.turn !== false, set: function (v) { K.plansEdit(function (ps) { var q = K.one(ps, id); if (v) delete q.turn; else q.turn = false; }); }, note: 'On: Grove suggests it when its turn comes round. Off: it waits in your list.' }) +
+      K.group('Exercises', p.exercises.map(function (e) { return K.link('exercises', id + '|' + e.k, e.name, esc(e.sets || '')); }).join('') + K.btns(Btn('+ Exercise', function () { addTo(id); }))) +
+      K.place(C.workouts.plans.map(function (x) { return { id: x.id, name: x.name }; }), id, 'workouts', function (how, other) { K.plansEdit(function (ps) { var by = {}, all = ps.map(function (x) { by[x.id] = x; return x.id; }), o = K.shuffle(all, K.ids(C.workouts.plans), id, how, other); ps.length = 0; o.forEach(function (x) { ps.push(by[x]); }); }); }) +
+      K.group('More', K.btns(Btn('Start it', function () { LD.actions['gym-start']({ id: id }); }, 'primary'), next ? '' : Btn('Do this one next', function () { S.state.settings.planNext = { id: id, from: today }; S.save(); K.refresh(); }),
+        Btn('Make a copy', function () { var nid = K.newId('p'); K.plansEdit(function (ps) { var c = copy(K.one(ps, id)); c.id = nid; c.name += ' (copy)'; c.turn = false; ps.push(c); }); K.go('plans', nid); }),
+        S.state.settings.lists.plans ? Btn('All workouts back to the original', function () { K.change('Workouts back to the original', function () { delete S.state.settings.lists.plans; }); O.close(true); }, 'ghost') : '',
+        C.workouts.plans.length > 1 ? Btn('Delete', function () { K.change('Deleted: ' + p.name, function () { K.plansEdit(function (ps) { K.one(ps, id).removed = true; }); }); K.pop(); }, 'danger') : '')) };
+  };
+  /* an exercise inside one of your workouts; id is 'workout|exercise' */
+  K.KIND.exercises = function (id) {
+    var cut = id.indexOf('|'), pid = id.slice(0, cut), k = id.slice(cut + 1), p = K.one(C.workouts.plans, pid), e = p && p.exercises.filter(function (x) { return x.k === k; })[0]; if (!e) return null;
+    var row = function (ps, q) { return K.one(ps, q || pid).exercises.filter(function (x) { return x.k === k; })[0]; }, ed = function (key) { return function (v) { K.plansEdit(function (ps) { row(ps)[key] = v; }); }; };
+    return { title: e.name, sub: 'An exercise in ' + esc(p.name) + '.', html:
+      (LD.liftById[k] && !LD.liftById[k].removed ? K.link('lifts', k, 'Muscles, equipment and rest') : '') +
+      fields(F({ label: 'Name', type: 'text', full: true, len: 50, value: e.name, set: function (v) { rename(k, v); }, note: 'Renaming keeps its weights and chart.' }),
+        F({ label: 'Sets and reps', type: 'text', blank: true, len: 50, value: e.sets, set: ed('sets'), note: 'Like 3 × 10. The first number is how many sets are laid out for you.' }), F({ label: 'Equipment', type: 'text', blank: true, len: 50, value: e.kit, set: ed('kit') }),
+        F({ label: 'In which workout', type: 'select', value: pid, opts: C.workouts.plans.filter(function (x) { return x.id === pid || !x.exercises.some(function (y) { return y.k === k; }); }).map(function (x) { return [x.id, x.name]; }), set: function (v) { if (v === pid) return; K.plansEdit(function (ps) { var r = row(ps), a = K.one(ps, pid).exercises, b = K.one(ps, v); a.splice(a.indexOf(r), 1); b.exercises = b.exercises.filter(function (x) { return x.k !== k; }); b.exercises.push(r); }); pid = v; } })) +
+      K.place(p.exercises.map(function (x) { return { id: x.k, name: x.name }; }), k, 'in this workout', function (how, other) {
+        K.plansEdit(function (ps) { var q = K.one(ps, pid), by = {}, all = q.exercises.map(function (x) { by[x.k] = x; return x.k; }), peers = q.exercises.filter(function (x) { return !x.removed; }).map(function (x) { return x.k; }); q.exercises = K.shuffle(all, peers, k, how, other).map(function (x) { return by[x]; }); });
+      }) + K.group('More', K.btns(Btn('Swap for another', function () {
+        picker({ title: 'Swap ' + e.name + ' for', one: true, like: lift(k), have: p.exercises.map(function (x) { return x.k; }), done: function (list) {
+          var nk = list[0], l = lift(nk), was = scheme(e.sets, lift(k));
+          K.change(e.name + ' swapped for ' + name(nk), function () { K.plansEdit(function (ps) { var q = K.one(ps, pid), r = row(ps), i; q.exercises = q.exercises.filter(function (x) { return x.k !== nk; }); i = q.exercises.indexOf(r); r.removed = true; q.exercises.splice(i + 1, 0, { k: nk, name: name(nk), sets: schemeText(l, was.n, l.type === 't' ? was.t || 30 : l.type === 'c' ? 0 : was.r || 10), kit: eqName(l).toLowerCase() }); }); });
+          O.close(true);
+        } });
+      }), Btn('Take it out', function () { K.change('Taken out: ' + e.name, function () { K.plansEdit(function (ps) { row(ps).removed = true; }); }); K.pop(); }, 'danger'))) };
+  };
+  /* a workout in the log */
+  K.KIND.workoutlog = function (date) {
+    var w = S.day(date).workout; if (!w) return null;
+    return { title: title(w) + ', ' + D.fmt(date), sub: 'A workout you logged.', html:
+      K.btns(Btn(entries(w).length ? 'Change the sets' : 'Fill in the sets', function () { edit(date); }, 'primary'), Btn('Do it again now', function () { LD.actions['gym-start']({ kind: 'again', id: date }); })) +
+      fields(F({ label: 'Name', type: 'text', full: true, len: 50, value: title(w), set: function (v) { w.name = v; } }),
+        F({ label: 'Counts as', type: 'select', value: w.kind, opts: [['full', 'Full session'], ['min', 'Short one']], set: function (v) { w.kind = v; } }),
+        F({ label: 'Minutes', type: 'number', blank: true, min: 1, max: 600, value: w.secs ? Math.round(w.secs / 60) : null, set: function (v) { if (v) w.secs = v * 60; else delete w.secs; } }),
+        F({ label: 'Move to another day', type: 'date', value: date, set: function (v) {
+          if (v === date) return;
+          if (S.day(v).workout) { U().toast('That day already has a workout.'); return K.draw(); }
+          K.change('Moved to ' + D.fmt(v), function () { S.day(v, true).workout = w; delete S.state.days[date].workout; }); O.close(true);
+        } }), F({ label: 'Note', type: 'area', full: true, blank: true, rows: 2, value: w.note, set: function (v) { if (v) w.note = v; else delete w.note; } })) +
+      K.btns(Btn('Delete', function () { K.change('Workout deleted', function () { delete S.state.days[date].workout; }); O.close(true); }, 'danger')) };
+  };
+  K.EXTRA.movement = (function (was) { return function () { return was().replace('Edit the sessions', 'Edit my workouts'); }; })(K.EXTRA.movement);
+  K.EXTRA.body = function () { return K.hint('A main muscle counts a full set and a helping muscle counts half. Warm-ups are left out. The shading is for a week: 1 to 2 sets is the first colour, 10 or more is the brightest.'); };
+
+  /* ================= the muscle picture ================= */
+  var RANGES = [['7', '7 days', 1], ['30', '30 days', 30 / 7], ['84', '12 weeks', 12]];
+  /* 0 to 4: sets a week, or sets in one workout */
+  function lvl(v, range) { var c = range === 'now' ? [0, 2, 4, 6] : [0, 3, 6, 10]; return v <= 0 ? 0 : v < c[1] ? 1 : v < c[2] ? 2 : v < c[3] ? 3 : 4; }
+  function bodyData() {
+    if (V.range === 'now' && (!lv || lv.edit)) V.range = '7';
+    var now = V.range === 'now', exs = now ? liveEx() : exOf(since(+V.range)), w = now ? 1 : RANGES.filter(function (r) { return r[0] === V.range; })[0][2];
+    return { exs: exs, m: muscles(exs), w: w, now: now };
+  }
+  function bodyWrap() {
+    var x = bodyData(), side = gym().side || 'both', say = function (v) { return r1(v) + (r1(v) === 1 ? ' set' : ' sets'); }, o = {
+      fill: function (m) { return B.ramp[lvl((x.m[m] || 0) / x.w, V.range)]; }, act: 'gym-muscle', sel: V.m,
+      tip: function (m) { var v = x.m[m] || 0; return CH.tip(C.muscles[m], [[say(v), x.now ? 'this workout' : V.range === '7' ? 'in 7 days' : 'in all, ' + r1(v / x.w) + ' a week', B.ramp[Math.max(1, lvl(v / x.w, V.range))]]]); }
+    };
+    var chip = function (act, v, label, on) { return '<button class="chip' + (on ? ' on' : '') + '" data-act="' + act + '" data-v="' + v + '" aria-pressed="' + on + '">' + label + '</button>'; };
+    var quiet = Object.keys(C.muscles).filter(function (m) { return !x.m[m]; }), line;
+    if (V.m) {
+      var by = {}; x.exs.forEach(function (e) { var c = e.l.m.indexOf(V.m) >= 0 ? e.n : e.l.h.indexOf(V.m) >= 0 ? e.n / 2 : 0; if (c) by[e.k] = (by[e.k] || 0) + c; });
+      var list = Object.keys(by).sort(function (a, b) { return by[b] - by[a]; });
+      line = '<div class="mline"><b>' + C.muscles[V.m] + ': ' + say(x.m[V.m] || 0) + '</b><span>' + (list.length ? list.slice(0, 5).map(function (k) { return esc(name(k)) + ' ' + r1(by[k]); }).join(', ') : 'Nothing in this time.') + '</span><button class="btn sm" data-act="gym-find" data-v="' + V.m + '">Exercises for it</button></div>';
+    } else line = '<p class="hint">' + (x.exs.length ? 'Tap a muscle to see what worked it.' + (quiet.length && quiet.length < 8 && !x.now ? ' Resting lately: ' + quiet.map(function (m) { return C.muscles[m].toLowerCase(); }).join(', ') + '.' : '') : x.now ? 'Tick a set and the muscles it works light up.' : 'Log a workout and the muscles you used light up here.') + '</p>';
+    return '<div class="bodywrap"><div class="bctl"><div class="chips">' + (lv && !lv.edit ? chip('gym-range', 'now', 'This workout', V.range === 'now') : '') + RANGES.map(function (r) { return chip('gym-range', r[0], r[1], V.range === r[0]); }).join('') + '</div>' +
+      '<div class="chips">' + [['both', 'Both'], ['front', 'Front'], ['back', 'Back']].map(function (s) { return chip('gym-side', s[0], s[1], side === s[0]); }).join('') + '</div></div>' +
+      '<div class="bodies ' + side + '">' + (side !== 'back' ? '<figure>' + B.svg('front', o) + '<figcaption>Front</figcaption></figure>' : '') + (side !== 'front' ? '<figure>' + B.svg('back', o) + '<figcaption>Back</figcaption></figure>' : '') + '</div>' +
+      '<div class="legend scale"><span>Not worked</span><span>' + B.ramp.map(function (c) { return '<i style="background:' + c + '"></i>'; }).join('') + '</span><span>Worked a lot</span></div>' + line +
+      U().tableView({ head: ['Muscle', 'Sets', 'Sets a week'], rows: Object.keys(C.muscles).map(function (m) { return [C.muscles[m], r1(x.m[m] || 0), x.now ? '–' : r1((x.m[m] || 0) / x.w)]; }).sort(function (a, b) { return b[1] - a[1]; }).map(function (r) { return r.map(String); }) }) + '</div>';
+  }
+  function redrawBody() { var el = document.querySelector('[data-card="body"] .bodywrap'); if (el) el.outerHTML = bodyWrap(); else U().render(); }
+  LD.actions['gym-range'] = function (d) { V.range = d.v; redrawBody(); };
+  LD.actions['gym-side'] = function (d) { gym().side = d.v; S.save(); redrawBody(); };
+  LD.actions['gym-muscle'] = function (d) { V.m = V.m === d.m ? null : d.m; redrawBody(); };
+  LD.actions['gym-find'] = function (d) { V.mus = d.v; V.q = ''; V.eq = ''; location.hash = '#/gym/exercises'; };
+  document.addEventListener('keydown', function (e) { if ((e.key === 'Enter' || e.key === ' ') && e.target.classList && e.target.classList.contains('mus')) { e.preventDefault(); LD.actions['gym-muscle'](e.target.dataset); } });
+
+  /* ================= graphs ================= */
+  function weeks12() { var ws = D.weekStart(D.today()), o = []; for (var k = 11; k >= 0; k--) o.push(D.add(ws, -7 * k)); return o; }
+  var empty = function (key, t, text) { return '<section class="card insight" data-card="' + key + '"><header><h3>' + t + '</h3></header><p class="empty">' + text + '</p></section>'; };
+  var card = function (key, html) { return html.replace('<section class="', '<section data-card="' + key + '" class="'); };
+  function graphs(lists) {   /* lists: cards that go between the body pictures and the graphs */
+    var ui = U(), all = hist(), today = D.today(), ws = weeks12(), wl = ws.map(function (w) { return D.fmt(w, short); }), tips = wl.map(function (l, i) { return i === 11 ? 'This week so far' : 'Week of ' + l; }), col = color(), out = '';
+    var per = ws.map(function (w) { var e = D.add(w, 6); return all.filter(function (h) { return h.d >= w && h.d <= e; }); });
+    /* the spider chart: the last 30 days against the 30 before */
+    var a = parts(exOf(since(30))), from = D.add(today, -59), to = D.add(today, -30), b = parts(exOf(all.filter(function (h) { return h.d >= from && h.d <= to; }))), ax = CH.countAxis(Math.max.apply(null, a.concat(b, [2]))), PREV = '#a9bba8';
+    var set1 = function (v) { return r1(v) + (r1(v) === 1 ? ' set' : ' sets'); };
+    out += card('parts', ui.chartCard(ui.icon('star') + ' Body parts', 'Sets for each part of you in the last 30 days. Further out means more. The dashed line is the 30 days before.', function (w) {
+      return CH.radar(w, { name: 'Sets by body part', axes: C.bodyParts.map(function (p, i) { return { name: p.name, v: a[i] }; }), prev: b, prevColor: PREV, prevNote: '30 days before', note: 'last 30 days', max: ax.max, fmt: function (v) { return String(r1(v)); }, color: col });
+    }, { head: ['Body part', 'Last 30 days', '30 days before'], rows: C.bodyParts.map(function (p, i) { return [p.name, set1(a[i]), set1(b[i])]; }) }, ui.legend([['Last 30 days', col], ['30 days before', PREV]]))) + lists;
+    if (!all.length) return out + empty('gym-weight', 'Weight lifted', 'Every set you tick adds to a graph here.') + empty('gym-time', 'Workout time', 'The workout timer fills this in by itself.');
+    /* weight and time, week by week */
+    var bars = function (key, ic, t, sub, vals, unit, extra, fmt) {
+      return card(key, ui.chartCard(ui.icon(ic) + ' ' + t, sub, function (w) { return CH.bars(w, { name: t, values: vals, labels: wl, tips: tips, color: col, unit: unit, fmt: fmt, extra: extra }); }, { head: ['Week of', t], rows: ws.map(function (_, i) { return [wl[i], fmt ? fmt(vals[i]) : num(vals[i]) + unit]; }).reverse() }));
+    };
+    var sess = per.map(function (p) { return [[p.length + (p.length === 1 ? ' workout' : ' workouts'), '']][0]; });
+    out += bars('gym-weight', 'gym', 'Weight lifted', 'Weight × reps for every set, added up each week. Warm-ups and body weight are left out.', per.map(function (p) { return Math.round(sum(p.map(function (h) { return h.vol; }))); }), ' kg', sess);
+    out += bars('gym-time', 'clock', 'Workout time', 'Minutes on the workout timer each week.', per.map(function (p) { return Math.round(sum(p.map(function (h) { return h.secs; })) / 60); }), ' min', sess);
+    /* sets a week, by body part */
+    var pw = per.map(function (p) { return parts(exOf(p)); });
+    var ser = C.bodyParts.map(function (p, i) { return { id: p.id, name: p.name, color: p.color, values: pw.map(function (x) { return r1(x[i]); }) }; });
+    out += card('gym-sets', ui.chartCard(ui.icon('chart') + ' Sets by body part', 'What each week was made of. One exercise can count for two parts, so the total is higher than the sets you did.', function (w) { return CH.stacked(w, { name: 'Sets by body part', series: ser, labels: wl, tips: tips, height: 220 }); },
+      { head: ['Week of'].concat(C.bodyParts.map(function (p) { return p.name; })), rows: ws.map(function (_, i) { return [wl[i]].concat(pw[i].map(function (v) { return String(r1(v)); })); }).reverse() }, ui.legend(C.bodyParts.map(function (p) { return [p.name, p.color]; }))));
+    /* each workout on its own */
+    var ten = all.filter(function (h) { return h.secs || h.vol; }).slice(-20);
+    if (ten.length > 1) {
+      out += card('gym-each-weight', ui.chartCard(ui.icon('peak') + ' Weight, workout by workout', 'Your last ' + ten.length + ' workouts, oldest first.', function (w) { return CH.line(w, { name: 'Weight lifted', values: ten.map(function (h) { return Math.round(h.vol); }), labels: ten.map(function (h) { return D.fmt(h.d, short); }), tips: ten.map(function (h) { return D.fmt(h.d) + ': ' + h.name; }), color: col, unit: ' kg' }); }, { head: ['Day', 'Workout', 'Weight'], rows: ten.map(function (h) { return [D.fmt(h.d), h.name, num(h.vol) + ' kg']; }).reverse() }));
+      var tt = ten.filter(function (h) { return h.secs; });
+      if (tt.length > 1) out += card('gym-each-time', ui.chartCard(ui.icon('clock') + ' Time, workout by workout', 'How long each of your last ' + tt.length + ' timed workouts took.', function (w) { return CH.line(w, { name: 'Minutes', values: tt.map(function (h) { return Math.round(h.secs / 60); }), labels: tt.map(function (h) { return D.fmt(h.d, short); }), tips: tt.map(function (h) { return D.fmt(h.d) + ': ' + h.name; }), color: col, unit: ' min' }); }, { head: ['Day', 'Workout', 'Time'], rows: tt.map(function (h) { return [D.fmt(h.d), h.name, mins(h.secs)]; }).reverse() }));
+    }
+    /* sets for every muscle */
+    var mu = muscles(exOf(since(30))), rows = Object.keys(C.muscles).map(function (m) { return { label: C.muscles[m], v: r1(mu[m] || 0), note: r1((mu[m] || 0) / (30 / 7)) + ' a week' }; }).sort(function (x, y) { return y.v - x.v; });
+    out += card('gym-muscles', ui.chartCard(ui.icon('list') + ' Every muscle', 'Sets in the last 30 days, most to least.', function (w) { return CH.hbars(w, { name: 'Sets', color: col, rows: rows, fmt: function (v) { return String(v); } }); }, { head: ['Muscle', 'Sets', 'A week'], rows: rows.map(function (r) { return [r.label, String(r.v), r.note]; }) }));
+    out += card('gym-calendar', ui.chartCard(ui.icon('tree') + ' Workout days', 'Every square is a day. Brighter means more sets.', function (w) {
+      var by = {}; all.forEach(function (h) { by[h.d] = h; });
+      return CH.heat(w, { name: 'Workout calendar', end: today, weeks: Math.max(8, Math.min(26, Math.floor((w - 24) / 15))), get: function (d) { var h = by[d]; return { v: h ? Math.max(0.2, Math.min(1, h.sets / 20)) : null, t: D.fmt(d), r: h ? [[h.name, ''], [h.sets ? set1(h.sets) : 'No sets noted', h.secs ? mins(h.secs) : '']] : [['No workout', '']] }; } });
+    }, { head: ['Day', 'Workout', 'Sets'], rows: all.slice(-40).map(function (h) { return [D.fmt(h.d), h.name, String(h.sets)]; }).reverse() }));
+    var wd = [0, 0, 0, 0, 0, 0, 0]; since(84).forEach(function (h) { wd[D.dow(h.d)]++; });
+    var dx = CH.countAxis(Math.max.apply(null, wd.concat([1])));
+    out += card('gym-weekday', ui.chartCard(ui.icon('sun') + ' Your workout days', 'Workouts on each day of the week, over the last 12 weeks.', function (w) { return CH.bars(w, { name: 'Workouts', values: wd, labels: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'], tips: D.dayNames, color: col, max: dx.max, tickN: dx.n }); }, { head: ['Day', 'Workouts'], rows: D.dayNames.map(function (n, i) { return [n, String(wd[i])]; }) }));
+    return out + strength() + records();
+  }
+  /* a small chart per exercise: weight if it has one, else reps, time or distance */
+  function measure(l, b) { return b.w ? ['w', ' kg', 'Heaviest set'] : b.r ? ['r', ' reps', 'Most reps'] : b.m ? ['m', ' km', 'Distance'] : ['t', '', 'Longest']; }
+  function series(k) { var o = []; hist().forEach(function (h) { h.ex.forEach(function (x) { if (x.k === k) o.push({ d: h.d, x: x, h: h }); }); }); return o; }
+  function strength() {
+    var n = {}; exOf(hist()).forEach(function (x) { n[x.k] = (n[x.k] || 0) + 1; });
+    var ks = Object.keys(n).filter(function (k) { return n[k] > 1; }).sort(function (a, b) { return n[b] - n[a]; }).slice(0, 9), ui = U(), col = color();
+    if (!ks.length) return empty('strength', 'Strength', 'Do an exercise twice and its line starts here, so you can watch it climb.');
+    return '<section class="card span2" data-card="strength"><header><h3>' + ui.icon('peak') + ' Strength</h3></header><p class="sub">Your best set each time, for the exercises you do most. Open one for everything about it.</p><div class="minis">' + ks.map(function (k) {
+      var pts = series(k), l = lift(k), b = hist().bests[k], me = measure(l, b), v = pts.map(function (p) { return p.x.best[me[0]] || null; }), say = function (x) { return me[0] === 't' ? clock(x) : r1(x) + me[1]; }, got = v.filter(Boolean);
+      return '<div class="mini"><div class="minihead"><a href="#/gym/x/' + esc(k) + '"><b>' + esc(name(k)) + '</b></a><span class="count">' + (got.length ? say(got[got.length - 1]) : '') + '</span></div>' + ui.chart(function (w) { return CH.line(w, { name: name(k), values: v, labels: pts.map(function (p) { return D.fmt(p.d, short); }), tips: pts.map(function (p) { return D.fmt(p.d); }), color: col, height: 132, fmt: say }); }) + '</div>';
+    }).join('') + '</div></section>';
+  }
+  function records() {
+    var rec = [], ui = U(); hist().forEach(function (h) { h.prs.forEach(function (p) { rec.push({ d: h.d, p: p }); }); }); rec.reverse();
+    if (!rec.length) return empty('records', 'Records', 'Beat your best weight, reps or time and it is listed here.');
+    return '<section class="card" data-card="records"><header><h3>' + ui.icon('star') + ' Records</h3><span class="count">' + rec.length + ' so far</span></header><div class="loglist">' + rec.slice(0, 30).map(function (r) { return '<div><b><a href="#/gym/x/' + esc(r.p.k) + '">' + esc(name(r.p.k)) + '</a> <small>' + r.p.say.toLowerCase() + ' ' + r.p.v + '</small></b><span>' + D.fmt(r.d, short) + '</span></div>'; }).join('') + '</div></section>';
+  }
+
+  /* ================= pages ================= */
+  function sub(on) { return '<nav class="subnav" aria-label="Workout pages">' + [['gym', 'Workout'], ['gym/exercises', 'Exercises'], ['gym/history', 'History']].map(function (x) { return '<a href="#/' + x[0] + '"' + (x[0] === on ? ' class="on" aria-current="page"' : '') + '>' + x[1] + '</a>'; }).join('') + '</nav>'; }
+  function summary(h) { return h.ex.length ? h.ex.map(function (x) { return x.n + ' × ' + esc(name(x.k)); }).join(', ') : 'No sets noted.'; }
+  function facts(h) { return [h.secs ? mins(h.secs) : '', h.vol ? num(h.vol) + ' kg' : '', h.sets ? h.sets + (h.sets === 1 ? ' set' : ' sets') : '', h.prs.length ? h.prs.length + (h.prs.length === 1 ? ' record' : ' records') : ''].filter(Boolean).join(' · '); }
+  function startPanel() {
+    var id = G.nextPlan(D.today()), p = K.one(C.workouts.plans, id), done = S.day(D.today()).workout, all = hist(), last = all.filter(function (h) { return h.w.plan === id; }).pop();
+    return '<section class="live start" id="live"><div class="livehead"><div class="lt1"><p class="eyebrow">' + (done ? 'Today’s is logged. Next up' : 'Next up') + '</p><h2 class="withdots"><span>' + esc(p.name) + '</span>' + O.dots('plans', id, p.name, true) + '</h2><p class="sub">' + (p.exercises.length ? p.exercises.map(function (e) { return esc(e.name); }).join(', ') + '.' : 'No exercises in it yet.') + (last ? ' Last done ' + D.fmt(last.d) + (last.secs ? ' in ' + mins(last.secs) : '') + '.' : '') + '</p></div></div>' +
+      '<div class="btnrow"><button class="btn primary big" data-act="gym-start" data-id="' + id + '" data-key="g-start">' + U().icon('play') + ' Start workout</button><button class="btn" data-act="gym-start" data-kind="min">10-minute one</button><button class="btn" data-act="gym-start" data-kind="empty">Empty workout</button><button class="btn ghost" data-act="gym-past">Log an earlier one</button></div>' +
+      '<div class="orstart"><span>Or start</span><div class="chips">' + C.workouts.plans.filter(function (x) { return x.id !== id; }).map(function (x) { return '<button class="chip" data-act="gym-start" data-id="' + x.id + '">' + esc(x.name) + '</button>'; }).join('') + C.readyMade.map(function (x) { return '<button class="chip dim" data-act="gym-start" data-kind="ready" data-id="' + x.id + '">' + esc(x.name) + '</button>'; }).join('') + '</div></div></section>';
+  }
+  LD.actions['gym-past'] = function () {
+    var on = D.add(D.today(), -1);
+    K.open(function () {
+      var w = S.day(on).workout;
+      return { title: 'Log an earlier workout', html: fields(F({ label: 'Which day', type: 'date', full: true, value: on, set: function (v) { on = v; } })) + (w ? K.hint('That day has one already: ' + esc(title(w)) + '. Opening it lets you add to it.') + K.btns(Btn('Open it', function () { edit(on); }, 'primary')) :
+        K.group('What did you do?', C.workouts.plans.map(function (p) { return Btn(esc(p.name), function () { go(p); }); }).join(' ') + ' ' + Btn('Something else', function () { go(null); }, 'ghost'))) };
+    });
+    function go(p) { begin({ name: p ? p.name : 'Workout', plan: p ? p.id : '', ex: p ? fromPlan(p) : [], more: { edit: on, date: on, secs: 1800, fresh: 1 } }); }
+  };
+  function plansCard() {
+    var next = G.nextPlan(D.today()), all = hist();
+    return '<section class="card span2" data-card="training-plan"><header><h3>' + U().icon('list') + ' My workouts</h3><span class="count">' + C.workouts.plans.length + '</span></header><div class="cards">' + C.workouts.plans.map(function (p) {
+      var last = all.filter(function (h) { return h.w.plan === p.id; }).pop();
+      return '<div class="plan' + (p.id === next ? ' next' : '') + '"><h4>' + esc(p.name) + (p.id === next ? ' <span class="tag">Next up</span>' : '') + O.dots('plans', p.id, p.name) + '</h4><ol>' +
+        p.exercises.map(function (e) { return '<li><b>' + esc(e.name) + '</b> ' + esc(e.sets) + ' <span>' + (e.kit ? '· ' + esc(e.kit) : '') + '</span>' + O.dots('exercises', p.id + '|' + e.k, e.name) + '</li>'; }).join('') + '</ol><div class="btnrow"><button class="btn sm primary" data-act="gym-start" data-id="' + p.id + '">Start</button><span class="hint">' + (last ? 'Last done ' + D.fmt(last.d, short) : 'Not done yet') + '</span></div></div>';
+    }).join('') + '<div class="plan"><h4>' + esc(C.workouts.minimum.name) + O.dots('minimum', 'min', C.workouts.minimum.name) + '</h4><p class="ptext">' + esc(C.workouts.minimum.text) + '</p><div class="btnrow"><button class="btn sm primary" data-act="gym-start" data-kind="min">Start</button></div></div></div>' +
+      '<button class="addlink" data-act="opt-add" data-kind="plans">+ Make a workout</button></section>';
+  }
+  function readyCard() {
+    return '<section class="card span2" data-card="ready-made"><header><h3>' + U().icon('book') + ' Ready-made workouts</h3></header><p class="sub">Start one now, or copy it to your own and change anything.</p><div class="rgrid">' + C.readyMade.map(function (r) {
+      var b = parts(r.ex.map(function (x) { return { n: x[1], l: lift(x[0]) }; })), top = C.bodyParts.filter(function (_, i) { return b[i] >= 3; }).map(function (p) { return p.name; });
+      return '<div class="ready"><b>' + esc(r.name) + '</b><small>' + esc(r.blurb) + '</small><p>' + r.ex.map(function (x) { return esc(name(x[0])); }).join(', ') + '</p><small class="tagline">' + top.join(' · ') + '</small><div class="btnrow"><button class="btn sm primary" data-act="gym-start" data-kind="ready" data-id="' + r.id + '">Start</button><button class="btn sm ghost" data-act="gym-copy" data-id="' + r.id + '">Copy to mine</button></div></div>';
+    }).join('') + '</div></section>';
+  }
+  LD.actions['gym-copy'] = function (d) {
+    var r = K.one(C.readyMade, d.id), id = K.newId('p');
+    K.plansEdit(function (ps) { ps.push({ id: id, name: r.name, turn: false, exercises: r.ex.map(function (x) { var l = lift(x[0]); return { k: x[0], name: name(x[0]), sets: schemeText(l, x[1], x[2]), kit: eqName(l).toLowerCase() }; }) }); });
+    U().render(); K.open(function () { return K.KIND.plans(id); });
+  };
+  Y.recentCard = function (n) {
+    var all = hist().slice().reverse().slice(0, n);
+    return '<section class="card" data-card="recent-sessions"><header><h3>' + U().icon('book') + ' Recent workouts</h3><a class="more" href="#/gym/history">All</a></header>' + (all.length ? '<div class="loglist">' + all.map(function (h) { return '<div><b>' + esc(h.name) + ' <small>' + facts(h) + '</small></b><span>' + D.fmt(h.d, short) + '</span>' + O.dots('workoutlog', h.d, h.name + ' on ' + D.fmt(h.d)) + '</div>'; }).join('') + '</div>' : '<p class="empty">Nothing logged yet. The first one is the hard one.</p>') + '</section>';
+  };
+  LD.pages.gym = function () {
+    var ui = U(), s = S.state.settings, ws = D.weekStart(D.today()), wk = hist().filter(function (h) { return h.d >= ws; }), pr = sum(since(30).map(function (h) { return h.prs.length; })), all = hist();
+    var tiles = '<div class="tiles">' + ui.tile('This week', wk.length + ' <small>of ' + s.workoutsPerWeek + '</small>', all.length + ' workouts all time') + ui.tile('Lifted this week', num(sum(wk.map(function (h) { return h.vol; }))) + ' <small>kg</small>', num(sum(all.map(function (h) { return h.vol; }))) + ' kg all time') +
+      ui.tile('Time this week', String(Math.round(sum(wk.map(function (h) { return h.secs; })) / 60)) + ' <small>min</small>', mins(sum(all.map(function (h) { return h.secs; }))) + ' all time') + ui.tile('Records', String(pr), 'in the last 30 days') + '</div>';
+    return sub('gym') + (lv ? livePanel() : startPanel()) + '<div class="gymrest">' + tiles + '<div class="cards">' +
+      '<section class="card" data-card="body"><header><h3>' + ui.icon('people') + ' Muscles worked</h3></header>' + bodyWrap() + '</section>' + graphs(plansCard() + readyCard()) + Y.recentCard(6) + '</div></div>';
+  };
+  LD.pages['gym/exercises'] = function () {
+    var by = {}; exOf(hist()).forEach(function (x) { by[x.k] = (by[x.k] || 0) + 1; });
+    return sub('gym/exercises') + '<section class="card lib" data-card="library"><div class="libhead"><h2 class="section-title" style="margin:0">Exercises</h2><button class="btn sm" data-act="opt-add" data-kind="lifts">+ New exercise</button></div>' + finder('libq') + '<div data-glist class="llist">' + library().map(function (l) {
+      var b = hist().bests[l.id];
+      return '<div class="lrow" data-lift="' + esc(l.id) + '"' + (fits(l) ? '' : ' hidden') + '><a href="#/gym/x/' + esc(l.id) + '"><span>' + esc(name(l.id)) + '<small>' + [muscleNames(l.m), eqName(l)].filter(Boolean).join(' · ') + '</small></span>' + (b ? '<em>' + (b.w ? r1(b.w) + ' kg' : b.r ? b.r + ' reps' : b.t ? clock(b.t) : b.m ? b.m + ' km' : '') + '<small>' + by[l.id] + (by[l.id] === 1 ? ' time' : ' times') + '</small></em>' : '') + '</a>' + O.dots('lifts', l.id, name(l.id)) + '</div>';
+    }).join('') + '<p class="empty none" hidden>No match. Try fewer words, or make a new exercise.</p></div></section>';
+  };
+  LD.pages['gym/history'] = function () {
+    var all = hist().slice().reverse(), month = '';
+    return sub('gym/history') + '<div class="libhead"><h2 class="section-title" style="margin:0">History</h2><button class="btn sm" data-act="gym-past">+ Log an earlier one</button></div>' + (all.length ? all.slice(0, V.more || 30).map(function (h) {
+      var m = D.fmt(h.d, { month: 'long', year: 'numeric' }), mus = muscles(h.ex), head = m !== month ? '<p class="grp hmonth">' + m + '</p>' : ''; month = m;
+      var fill = function (k) { return B.ramp[lvl(mus[k] || 0, 'now')]; };
+      return head + '<article class="hcard"><div class="hmain"><header><div><b>' + esc(h.name) + '</b><small>' + D.fmt(h.d) + (h.w.at != null ? ', ' + CH.clock(h.w.at) : '') + '</small></div>' + O.dots('workoutlog', h.d, h.name + ' on ' + D.fmt(h.d), true) + '</header><p class="hfacts">' + (facts(h) || 'Logged with one tap') + '</p>' +
+        (h.ex.length ? '<table class="hsets">' + h.ex.map(function (x) { return '<tr><th><a href="#/gym/x/' + esc(x.k) + '">' + esc(name(x.k)) + '</a></th><td>' + x.s.map(function (s) { return '<span' + (s.y === 'w' ? ' class="warm"' : '') + '>' + esc(setText(x.l, s)) + '</span>'; }).join(' ') + (x.note ? '<em>' + esc(x.note) + '</em>' : '') + '</td></tr>'; }).join('') + '</table>' : '') + (h.w.note ? '<p class="lnote">' + esc(h.w.note) + '</p>' : '') +
+        (h.prs.length ? '<p class="hprs">' + U().icon('star') + ' ' + h.prs.map(function (p) { return esc(name(p.k)) + ': ' + p.say.toLowerCase() + ' ' + p.v; }).join('; ') + '</p>' : '') + '<div class="btnrow">' + (h.ex.length ? '<button class="btn sm" data-act="gym-start" data-kind="again" data-id="' + h.d + '">Do it again</button>' : '') + '<button class="btn sm ghost" data-act="gym-edit" data-id="' + h.d + '">' + (h.ex.length ? 'Change' : 'Fill in the sets') + '</button></div></div>' +
+        (h.ex.length ? '<div class="hbody" aria-hidden="true">' + B.svg('front', { fill: fill }) + B.svg('back', { fill: fill }) + '</div>' : '') + '</article>';
+    }).join('') + (all.length > (V.more || 30) ? '<button class="addlink" data-act="gym-more">Show older ones</button>' : '') : '<section class="card"><p class="empty">Your workouts will be listed here, newest first.</p></section>');
+  };
+  LD.actions['gym-more'] = function () { V.more = (V.more || 30) + 30; U().render(); };
+  LD.pages['gym/x'] = function (st, path) {
+    var k = decodeURIComponent((path || []).slice(2).join('/')), known = LD.liftById[k] || planEx(k), l = lift(k), ui = U(), col = color(), pts = series(k), b = hist().bests[k];
+    if (!known && !pts.length) return sub('gym/exercises') + '<section class="card"><p class="empty">That exercise is not in the library. <a href="#/gym/exercises">See all exercises</a></p></section>';
+    var fill = function (m) { return l.m.indexOf(m) >= 0 ? B.ramp[4] : l.h.indexOf(m) >= 0 ? B.ramp[2] : B.ramp[0]; };
+    var lab = pts.map(function (p) { return D.fmt(p.d, short); }), tip = pts.map(function (p) { return D.fmt(p.d); });
+    var line = function (key, ic, t, sb, f, say) {
+      var v = pts.map(f); if (!v.some(Boolean)) return '';
+      return card(key, ui.chartCard(ui.icon(ic) + ' ' + t, sb, function (w) { return CH.line(w, { name: t, values: v.map(function (x) { return x ? r1(x) : null; }), labels: lab, tips: tip, color: col, fmt: say }); }, { head: ['Day', t], rows: pts.map(function (p, i) { return [tip[i], v[i] ? say(r1(v[i])) : '–']; }).reverse() }));
+    };
+    var kg = function (v) { return num(v) === String(v) || v % 1 === 0 ? num(v) + ' kg' : v + ' kg'; }, cnt = function (w) { return function (v) { return num(v) + w; }; };
+    var tiles = b ? '<div class="tiles">' + (b.w ? ui.tile('Heaviest', r1(b.w) + ' <small>kg</small>', b.set && b.set.r ? 'for ' + b.set.r + ' reps' : '') : '') + (b.one ? ui.tile('One-rep estimate', r1(b.one) + ' <small>kg</small>', 'worked out from your sets') : '') + (b.r ? ui.tile('Most reps', String(b.r), 'in one set') : '') + (b.t && l.type !== 'w' ? ui.tile('Longest', l.type === 'c' ? mins(b.t) : clock(b.t)) : '') + (b.m ? ui.tile('Furthest', b.m + ' <small>km</small>') : '') +
+      ui.tile('Done', pts.length + ' <small>' + (pts.length === 1 ? 'time' : 'times') + '</small>', 'Last on ' + D.fmt(pts[pts.length - 1].d, short)) + '</div>' : '';
+    return sub('gym/exercises') + '<section class="exhero"><div><p class="eyebrow">' + esc(eqName(l) || 'Exercise') + '</p><h1 class="withdots"><span>' + esc(name(k)) + '</span>' + (LD.liftById[k] && !LD.liftById[k].removed ? O.dots('lifts', k, name(k), true) : '') + '</h1>' + (l.tip ? '<p class="blurb">' + esc(l.tip) + '</p>' : '') +
+      '<dl class="mlist">' + (l.m.length ? '<div><dt><i style="background:' + B.ramp[4] + '"></i>Main</dt><dd>' + muscleNames(l.m) + '</dd></div>' : '') + (l.h.length ? '<div><dt><i style="background:' + B.ramp[2] + '"></i>Helping</dt><dd>' + muscleNames(l.h) + '</dd></div>' : '') + '</dl>' +
+      (lv && !lv.edit && !lv.ex.some(function (e) { return e.k === k; }) ? '<button class="btn primary" data-act="gym-addthis" data-id="' + esc(k) + '">Add to this workout</button>' : '') + '</div><div class="exbody">' + B.svg('front', { fill: fill }) + B.svg('back', { fill: fill }) + '</div></section>' + tiles + '<div class="cards">' +
+      (pts.length ? line('x-weight', 'peak', 'Heaviest set', 'The most weight in a set, each time.', function (p) { return p.x.best.w; }, kg) + line('x-one', 'star', 'One-rep estimate', 'The weight you could probably lift once, judged from sets of 12 or fewer.', function (p) { return p.x.best.one; }, kg) +
+        line('x-volume', 'gym', 'Total weight', 'Weight × reps, added up for each workout.', function (p) { return p.x.vol; }, kg) + line('x-reps', 'chart', 'Total reps', 'All your reps in each workout.', function (p) { return sum(p.x.s.filter(working).map(function (s) { return s.r || 0; })); }, cnt(' reps')) +
+        line('x-time', 'clock', 'Longest time', 'Your longest set each time.', function (p) { return p.x.best.t; }, clock) + line('x-dist', 'pulse', 'Distance', 'The furthest each time.', function (p) { return p.x.best.m; }, function (v) { return v + ' km'; }) +
+        '<section class="card" data-card="x-log"><header><h3>' + ui.icon('book') + ' Every time</h3></header><div class="loglist tall">' + pts.slice().reverse().map(function (p) { return '<div><b>' + D.fmt(p.d) + ' <small>' + p.x.s.map(function (s) { return esc(setText(l, s)) + (s.y === 'w' ? ' (warm-up)' : ''); }).join(', ') + '</small></b>' + O.dots('workoutlog', p.d, p.h.name + ' on ' + D.fmt(p.d)) + '</div>'; }).join('') + '</div></section>' :
+        '<section class="card insight" data-card="x-none"><header><h3>No history yet</h3></header><p class="empty">Add it to a workout and its graphs start here.</p></section>') + '</div>';
+  };
+  LD.actions['gym-addthis'] = function (d) { lv.ex.push(entryFor(d.id, 3)); keep(); show(); U().toast(name(d.id) + ' added'); };
+
+  /* ================= on other pages ================= */
+  Y.startRow = function () {
+    if (lv && !lv.edit) return '<div class="btnrow"><a class="btn primary" href="#/gym">' + U().icon('gym') + ' Back to your workout</a></div>';
+    var id = G.nextPlan(D.today()), p = K.one(C.workouts.plans, id);
+    return '<div class="btnrow"><button class="btn primary" data-act="gym-start" data-id="' + id + '" data-key="wo-start">' + U().icon('play') + ' Start ' + esc(p.name) + '</button></div>';
+  };
+  Y.doneLine = function (date) {
+    var h = hist().filter(function (x) { return x.d === date; })[0];
+    return '<div class="wodone"><span class="box">' + U().icon('check') + '</span><div><b>' + esc(h.name) + '</b><small>' + facts(h) + '</small></div><a class="btn sm ghost" href="#/gym/history">See it</a></div>';
+  };
+  Y.moveCard = function () {
+    var x = exOf(since(7)), mus = muscles(x), fill = function (m) { return B.ramp[lvl(mus[m] || 0, '7')]; }, done = S.day(D.today()).workout;
+    return '<section class="card span2" data-card="session"><header><h3><a class="hlink" href="#/gym">' + U().icon('gym') + ' Workouts<span class="chev">›</span></a></h3></header><div class="mvgym"><div><p class="sub">Sets, weights, timers, muscles and graphs have their own page.</p>' + (done && done.log ? Y.doneLine(D.today()) : Y.startRow()) + '<div class="btnrow"><a class="btn ghost" href="#/gym">Open Workouts</a></div></div><div class="exbody" role="img" aria-label="Muscles worked in the last 7 days">' + B.svg('front', { fill: fill }) + B.svg('back', { fill: fill }) + '</div></div></section>';
+  };
+  Y.settingsCard = function () {
+    var g = gym(), sw = function (k, label, note) { return '<label class="sw"><span class="nm">' + label + (note ? '<small>' + note + '</small>' : '') + '</span><input type="checkbox" data-gset="' + k + '"' + (g[k] ? ' checked' : '') + ' data-key="gset-' + k + '"></label>'; };
+    return '<section class="card" id="gymset"><header><h3>' + U().icon('gym') + ' Workouts</h3></header><div class="fields"><div class="fld"><label for="gset-rest">Usual rest</label><select id="gset-rest" data-gset="rest" data-key="gset-rest">' + restOpts.slice(1).map(function (o) { return '<option value="' + o[0] + '"' + (+o[0] === g.rest ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></div></div>' +
+      sw('auto', 'Start the rest timer by itself', 'When you tick a set.') + sw('sound', 'Chime when rest is over', 'A phone stays quiet while it is locked or on silent.') + sw('awake', 'Keep the screen on during a workout', 'On phones that allow it.') +
+      '<p class="grp">Equipment I have</p><div class="chips wrap">' + Object.keys(C.equipment).filter(function (k) { return k !== 'bodyweight'; }).map(function (k) { var on = g.have.indexOf(k) >= 0; return '<button class="chip' + (on ? ' on' : '') + '" data-act="gym-have" data-v="' + k + '" aria-pressed="' + on + '">' + C.equipment[k] + '</button>'; }).join('') + '</div><p class="hint">Used for “What I have” and for swap suggestions.</p></section>';
+  };
+  LD.actions['gym-have'] = function (d) { var h = gym().have, i = h.indexOf(d.v); gym().have = i < 0 ? h.concat([d.v]) : h.filter(function (x) { return x !== d.v; }); S.save(); U().render(); };
+  var earlier2 = LD.onChange;
+  LD.onChange = function (el, d) { if (!d.gset) return earlier2(el, d); gym()[d.gset] = el.type === 'checkbox' ? el.checked : +el.value; S.save(); U().render(); return true; };
+})();

@@ -33,7 +33,7 @@
      Anything from config.js can be renamed, changed, reordered or deleted in the app (the ⋯ buttons, js/options.js).
      The changes live in settings (edit, gone, orders, lists, xp) and S.apply() lays them over the config lists, so the
      rest of the app just reads C.* and sees the result. Deleted things stay in the lists marked removed: their history counts. */
-  var EDIT_KINDS = ['areas', 'habits', 'chores', 'trackers', 'treats', 'meals', 'quests', 'groups', 'ranks', 'milestones', 'decor'], BASE = {};
+  var EDIT_KINDS = ['areas', 'habits', 'chores', 'trackers', 'treats', 'meals', 'quests', 'groups', 'ranks', 'milestones', 'decor', 'lifts'], BASE = {};
   var copy = function (o) { return JSON.parse(JSON.stringify(o)); };
   var shallow = function (o) { var c = {}, k; for (k in o) c[k] = o[k]; return c; };
   function keep(kind, list) { BASE[kind] = list.map(function (o) { return { o: o, was: shallow(o) }; }); }
@@ -45,7 +45,7 @@
   LD.exKey = function (name) { return String(name).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''); };
   var cfgHabit = {}; C.habits.forEach(function (h) { cfgHabit[h.id] = h; });
   var cfgTracker = {}; (C.trackers || []).forEach(function (t) { cfgTracker[t.id] = t; });
-  var UI_DEFAULTS = { sky: 'auto', season: 'auto', hemi: 'auto', falling: true, checkin: true, questCount: 2, dots: 'all', navEasy: true, navBank: true, navLevel: true, navGrove: true, navStats: true, fx: true, lastNight: true, lastNightUntil: 15, suggestGoal: true, name: '' };
+  var UI_DEFAULTS = { sky: 'auto', season: 'auto', hemi: 'auto', falling: true, checkin: true, questCount: 2, dots: 'all', navEasy: true, navBank: true, navLevel: true, navGrove: true, navStats: true, navGym: true, fx: true, lastNight: true, lastNightUntil: 15, suggestGoal: true, name: '' };
 
   /* ---------------- store ---------------- */
   var KEY = 'grove.v1', REAL = 'grove.v1.real', SNAP = 'grove.v1.snap.';
@@ -62,7 +62,7 @@
       s.plants = {};                             // section id -> plant id
       s.text = {};                               // habit or chore id -> renamed text
       s.xp = {};                                 // overrides for config xp values
-      s.custom = { habits: [], chores: [], meals: [], trackers: [], treats: [], areas: [], quests: [] };   // items added by the owner
+      s.custom = { habits: [], chores: [], meals: [], trackers: [], treats: [], areas: [], quests: [], lifts: [] };   // items added by the owner
       s.decor = {};                              // decoration id -> false when hidden
       s.days = {};                               // habit id -> weekdays it applies on (0 = Monday); absent means every day
       s.group = {};                              // habit id -> the card it was moved to (morning, day, evening)
@@ -80,6 +80,8 @@
       s.cards = {};                              // page -> { order, hide, fold, size, title, chart } for its cards
       s.later = {};                              // chore id -> the date it was put off to
       s.focus = { mins: C.focus.mins, label: C.focus.labels[0], plant: 'sunflower', strict: false };
+      s.gym = {};                                // workout settings: rest, auto, sound, awake, have (equipment), side
+      for (var g in C.gymDefaults) s.gym[g] = C.gymDefaults[g];
       s.ui = {};
       for (var u in UI_DEFAULTS) s.ui[u] = UI_DEFAULTS[u];
       s.dayStartsHour = C.dayStartsHour;
@@ -100,6 +102,8 @@
       if (!s.custom.treats) s.custom.treats = [];
       if (!s.custom.areas) s.custom.areas = [];
       if (!s.custom.quests) s.custom.quests = [];
+      if (!s.custom.lifts) s.custom.lifts = [];
+      for (var gk in C.gymDefaults) if (s.gym[gk] === undefined) s.gym[gk] = C.gymDefaults[gk];
       for (var fk in b.settings.focus) if (s.focus[fk] === undefined) s.focus[fk] = b.settings.focus[fk];
       st.settings = s;
       st.days = st.days || {};
@@ -238,13 +242,14 @@
           if (o.name) o.name = plain(o.name);
         });
       });
-      ['areas', 'quests'].forEach(function (kind) {   /* lists that mix the owner's own items in */
-        var own = (s.custom[kind] || []).map(function (x) { var c = shallow(x); c.custom = true; if (c.name != null) c.name = plain(c.name) || 'Section'; return c; });
+      ['areas', 'quests', 'lifts'].forEach(function (kind) {   /* lists that mix the owner's own items in */
+        var own = (s.custom[kind] || []).map(function (x) { var c = shallow(x); c.custom = true; if (c.name != null) c.name = plain(c.name) || (kind === 'lifts' ? 'Exercise' : 'Section'); return c; });
         var all = S.sorted(kind, BASE[kind].map(function (b) { return b.o; }).concat(own), s);
         C[kind].length = 0; Array.prototype.push.apply(C[kind], all);
       });
       for (var id in LD.areaById) delete LD.areaById[id];
       C.areas.forEach(function (a) { LD.areaById[a.id] = a; });
+      LD.liftById = {}; C.lifts.forEach(function (x) { LD.liftById[x.id] = x; });
       /* exercises keep a fixed key (k), so renaming one keeps its history. allPlans still has the deleted ones, for names in the log. */
       var plans = copy(L.plans || BASE_LIST.plans);
       plans.forEach(function (p) { p.exercises.forEach(function (x) { if (!x.k) x.k = LD.exKey(x.name); }); });
@@ -321,15 +326,6 @@
       if (d[key] === v) delete d[key]; else d[key] = v;
       S.save();
     },
-    /* one exercise in a day's workout: ticked or not, and the weight used. Ticking anything logs a full session. */
-    setExercise: function (date, key, change) {
-      var d = S.day(date, true), k;
-      if (!d.workout || d.workout.kind !== 'full') d.workout = { kind: 'full', plan: LD.game.nextPlan(date) };
-      d.workout.sets = d.workout.sets || {};
-      var e = d.workout.sets[key] || (d.workout.sets[key] = {});
-      for (k in change) { if (change[k] == null) delete e[k]; else e[k] = change[k]; }
-      S.save();
-    },
     /* put a habit or tracker on another card (morning, day, evening) */
     setGroup: function (id, group) { S.state.settings.group[id] = group; S.save(); },
     allChores: function () { return S.sorted('chores', C.chores.concat(S.state.settings.custom.chores).filter(function (c) { return !c.removed; })); },
@@ -382,6 +378,7 @@
     },
     setWorkout: function (date, kind) {
       var d = S.day(date, true);
+      if (d.workout && d.workout.log) return;   /* a session with sets in it is only changed from the Workouts page */
       if (d.workout && d.workout.kind === kind) delete d.workout;
       else d.workout = { kind: kind, plan: kind === 'full' ? LD.game.nextPlan(date) : 'min' };
       S.save();
@@ -530,11 +527,11 @@
             var pl = C.workouts.plans[flip % C.workouts.plans.length];
             day.workout = { kind: full ? 'full' : 'min', plan: full ? pl.id : 'min' };
             if (full) {
-              flip++; day.workout.sets = {};
+              flip++; day.workout.at = Math.round(1020 + rnd() * 120); day.workout.secs = Math.round(1500 + rnd() * 1300); day.workout.log = [];
               pl.exercises.forEach(function (e, ei) {
-                var set = { d: 1 };
-                if (!/bodyweight|^bar,|rope/.test(e.kit)) set.kg = Math.round((8 + ei * 4 + prog * 10 + rnd() * 2) * 2) / 2;
-                day.workout.sets[e.k] = set;
+                var sets = [], kg = Math.round((8 + ei * 4 + prog * 10 + rnd() * 2) * 2) / 2, l = LD.liftById[e.k];
+                for (var q = 0; q < 3; q++) sets.push(l.type === 't' ? { t: Math.round(30 + prog * 25 + rnd() * 8) } : l.type === 'b' ? { r: Math.round(4 + prog * 5 + rnd() * 2) } : { w: kg, r: Math.round(8 + rnd() * 4) });
+                day.workout.log.push({ k: e.k, s: sets });
               });
             }
           }
@@ -635,7 +632,7 @@
       for (d in quest) set[d] = 1;
       var list = Object.keys(set).sort(), lastLogged = null;
       var st = { list: list, perDay: {}, total: 0, areaXP: {}, levelLog: [], level: 1,
-                 totals: { steps: 0, workouts: 0, ticks: 0, daysLogged: 0, goalDays: 0, chores: 0, bestSteps: 0 } };
+                 totals: { steps: 0, workouts: 0, lifted: 0, ticks: 0, daysLogged: 0, goalDays: 0, chores: 0, bestSteps: 0 } };
       list.forEach(function (date) {
         var x = G.dayXP(date), sum = 0, qa;
         for (qa in (quest[date] || {})) x[qa] = (x[qa] || 0) + quest[date][qa];   /* weekly quest rewards land on the day they were finished */
@@ -659,7 +656,10 @@
             if (day.steps > st.totals.bestSteps) st.totals.bestSteps = day.steps;
             if (day.steps >= G.goalFor(day)) st.totals.goalDays++;
           }
-          if (day.workout) st.totals.workouts++;
+          if (day.workout) {
+            st.totals.workouts++;
+            (day.workout.log || []).forEach(function (e) { e.s.forEach(function (x) { if (x.w && x.r && x.y !== 'w') st.totals.lifted += x.w * x.r; }); });
+          }
         }
       });
       for (id in S.state.chores) st.totals.chores += S.state.chores[id].length;
@@ -673,10 +673,11 @@
 
     /* which plan the next full session should be (they alternate) */
     nextPlan: function (date) {
-      var plans = C.workouts.plans, days = Object.keys(S.state.days).sort(), last = null, when = null, want = S.state.settings.planNext;
-      days.forEach(function (d) { var w = S.state.days[d].workout; if (d < date && w && w.kind === 'full') { last = w.plan; when = d; } });
+      var all = C.workouts.plans, plans = all.filter(function (p) { return p.turn !== false; }), days = Object.keys(S.state.days).sort(), last = null, when = null, want = S.state.settings.planNext;
+      days.forEach(function (d) { var w = S.state.days[d].workout; if (d < date && w && w.kind === 'full') { when = d; if (plans.some(function (p) { return p.id === w.plan; })) last = w.plan; } });
       /* a session the owner asked for next wins until a full session has been logged */
-      if (want && date >= want.from && !(when && when >= want.from) && plans.some(function (p) { return p.id === want.id; })) return want.id;
+      if (want && date >= want.from && !(when && when >= want.from) && all.some(function (p) { return p.id === want.id; })) return want.id;
+      if (!plans.length) plans = all;   /* none of them takes turns */
       var i = -1;
       plans.forEach(function (p, k) { if (p.id === last) i = k; });
       return plans[(i + 1) % plans.length].id;

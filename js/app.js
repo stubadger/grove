@@ -37,6 +37,10 @@
     people: 'M9 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM3.5 19c.6-3 2.8-5 5.5-5s4.9 2 5.5 5M16 11a2.6 2.6 0 1 0 0-5.2M17.5 14.2c1.7.6 2.8 2.3 3 4.8',
     brief: 'M4 8h16v11H4zM9 8V5.5h6V8M4 13h16',
     gear: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 13.5l1.6 1.2-2 3.4-1.9-.7a7 7 0 0 1-1.9 1.1L15 20.5h-4l-.3-2a7 7 0 0 1-1.9-1.1l-1.9.7-2-3.4 1.6-1.2a7 7 0 0 1 0-2.2L4.9 10.1l2-3.4 1.9.7a7 7 0 0 1 1.9-1.1l.3-2h4l.3 2a7 7 0 0 1 1.9 1.1l1.9-.7 2 3.4-1.6 1.2a7 7 0 0 1 0 2.2z',
+    gym: 'M4 9.5v5M7 6.5v11M17 6.5v11M20 9.5v5M7 12h10',
+    play: 'M8 5.5v13l10-6.5z',
+    stop: 'M7 7h10v10H7z',
+    swap: 'M7 4L3 8l4 4M3 8h14M17 12l4 4-4 4M21 16H7',
     chart: 'M4 20V4M4 20h16M8 16v-5M12 16V8M16 16v-3'
   };
   function icon(n) { return '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="' + (ICON[n] || '') + '"/></svg>'; }
@@ -82,7 +86,7 @@
       (r === '' && ui.navEasy ? LD.life.easySwitch(D.today()) : '') + syncDot() +
       (!ui.navBank ? '' : '<a class="bankchip' + (top === 'shop' ? ' on' : '') + '" href="#/shop" aria-label="' + num(st.bank) + ' XP in the bank, open the shop">' + icon('coin') + '<b>' + num(st.bank) + '</b></a>') +
       (!ui.navLevel ? '' : '<a class="lvchip' + (top === 'journey' ? ' on' : '') + '" href="#/journey" aria-label="Level ' + p.level + ', open Journey"><b>Lv ' + p.level + '</b><span class="mini"><i style="width:' + (p.pct * 100).toFixed(0) + '%"></i></span></a>') +
-      (ui.navGrove ? link('grove', 'sprout', 'Grove', top === 'grove') : '') + (ui.navStats ? link('stats', 'chart', 'Stats', top === 'stats' || top === 'week') : '') + link('settings', 'gear', 'Settings', top === 'settings') + '</div>';
+      (ui.navGym ? link('gym', 'gym', 'Workouts', top === 'gym') : '') + (ui.navGrove ? link('grove', 'sprout', 'Grove', top === 'grove') : '') + (ui.navStats ? link('stats', 'chart', 'Stats', top === 'stats' || top === 'week') : '') + link('settings', 'gear', 'Settings', top === 'settings') + '</div>';
   }
   /* small cloud in the top bar once sync is on: shows whether the last sync worked */
   function syncDot() {
@@ -147,15 +151,15 @@
     var s = S.state.settings, day = S.day(date), goal = day.steps ? G.goalFor(day) : s.stepGoal, a = LD.areaById.move;
     var sessions = weekDays(date).filter(function (d) { return S.day(d).workout; }).length, pips = '';
     for (var i = 0; i < Math.max(s.workoutsPerWeek, sessions); i++) pips += '<i' + (i < sessions ? ' class="on"' : '') + '></i>';
-    var kind = day.workout ? day.workout.kind : null, plan = C.workouts.plans.filter(function (p) { return p.id === G.nextPlan(date); })[0];
+    var kind = day.workout ? day.workout.kind : null;
     return '<section class="card"><header><h3>' + icon('pulse') + ' Movement</h3><a class="more" href="#/move">Details</a></header>' +
       '<div class="steps">' + CH.ring(104, day.steps ? day.steps / goal : 0, a.color, day.steps ? num(day.steps) : '–', 'of ' + num(goal)) +
       '<div class="stepsin"><label for="steps">Steps ' + (isToday ? 'today' : 'that day') + '</label><input id="steps" data-steps type="number" inputmode="numeric" min="0" max="99999" value="' + (day.steps || '') +
       '" placeholder="From your watch" data-date="' + date + '" data-key="steps"><p class="hint">Type the number from your Garmin, then press Enter.</p></div></div>' +
       '<div class="wo"><div class="worow"><span class="lab">Workouts</span><span class="pips">' + pips + '</span><span class="count">' + sessions + '/' + s.workoutsPerWeek + ' this week</span></div>' +
-      '<div class="btnrow"><button class="btn' + (kind === 'full' ? ' on' : '') + '" aria-pressed="' + (kind === 'full') + '" data-act="workout" data-kind="full" data-date="' + date + '" data-key="wo-full">' + (kind === 'full' ? 'Full session logged' : 'Full session') + '</button>' +
-      '<button class="btn ghost' + (kind === 'min' ? ' on' : '') + '" aria-pressed="' + (kind === 'min') + '" data-act="workout" data-kind="min" data-date="' + date + '" data-key="wo-min">' + (kind === 'min' ? '10 minutes logged' : '10-minute minimum') + '</button></div>' +
-      '<p class="hint">' + (kind ? 'Tap again to undo.' : 'Next up: ' + esc(plan.name) + '. A short one still counts.') + '</p></div></section>';
+      (day.workout && day.workout.log ? LD.gym.doneLine(date) : (isToday ? LD.gym.startRow() : '') + '<div class="btnrow"><button class="btn ghost sm' + (kind === 'full' ? ' on' : '') + '" aria-pressed="' + (kind === 'full') + '" data-act="workout" data-kind="full" data-date="' + date + '" data-key="wo-full">' + (kind === 'full' ? 'Full session logged' : 'Log a full one') + '</button>' +
+      '<button class="btn ghost sm' + (kind === 'min' ? ' on' : '') + '" aria-pressed="' + (kind === 'min') + '" data-act="workout" data-kind="min" data-date="' + date + '" data-key="wo-min">' + (kind === 'min' ? '10 minutes logged' : 'Log 10 minutes') + '</button></div>' +
+      '<p class="hint">' + (kind ? 'Tap again to undo.' : 'Already done one? Log it with one tap. A short one still counts.') + '</p>') + '</div></section>';
   }
   function choreTick(c, date, stt) {
     var a = LD.areaById[c.area || 'upkeep'];
@@ -328,19 +332,9 @@
       return CH.bars(w, { name: 'Sessions', values: wk.map(function (x) { return x.n; }), labels: wl, tips: wl.map(function (l) { return 'Week of ' + l; }), color: a.color,
         goal: s.workoutsPerWeek, goalLabel: 'Target ' + s.workoutsPerWeek, max: top, tickN: top, extra: wk.map(function (x) { return [x.full + ' full, ' + x.min + ' short', '']; }) });
     }, { head: ['Week of', 'Full', '10-minute'], rows: weeks.map(function (w, i) { return [wl[i], String(wk[i].full), String(wk[i].min)]; }).reverse() });
-    var next = G.nextPlan(today);
-    var plans = '<section class="card span2"><header><h3>' + icon('pulse') + ' Training plan</h3></header><p class="sub">Sessions take turns, built around your home gym.</p><div class="cards">' +
-      C.workouts.plans.map(function (p) {
-        return '<div class="plan' + (p.id === next ? ' next' : '') + '"><h4>' + esc(p.name) + (p.id === next ? ' <span class="tag">Next up</span>' : '') + dots('plans', p.id, p.name) + '</h4><ol>' +
-          p.exercises.map(function (e) { return '<li><b>' + esc(e.name) + '</b> ' + esc(e.sets) + ' <span>' + (e.kit ? '· ' + esc(e.kit) : '') + '</span>' + dots('exercises', e.k, e.name) + '</li>'; }).join('') + '</ol></div>';
-      }).join('') + '<div class="plan"><h4>' + esc(C.workouts.minimum.name) + dots('minimum', 'min', C.workouts.minimum.name) + '</h4><p style="font-size:14px;color:var(--text2)">' + esc(C.workouts.minimum.text) + '</p></div></div><button class="addlink" data-act="opt-add" data-kind="plans">+ Add a session</button></section>';
-    var recent = Object.keys(S.state.days).filter(function (d) { return S.state.days[d].workout; }).sort().reverse().slice(0, 12);
-    var log = '<section class="card"><header><h3>Recent sessions</h3></header>' + (recent.length ? '<div class="loglist">' + recent.map(function (d) {
-      var x = S.state.days[d].workout, p = C.workouts.allPlans.filter(function (q) { return q.id === x.plan; })[0];
-      return '<div><b>' + esc(x.kind === 'full' ? (p ? p.name : 'Full session') : C.workouts.minimum.name) + '</b><span>' + D.fmt(d) + '</span>' + dots('workoutlog', d, 'session on ' + D.fmt(d)) + '</div>';
-    }).join('') + '</div>' : '<p class="empty">No sessions logged yet. Log one from the Today page.</p>') + '</section>';
+    var log = LD.gym.recentCard(8);
     var tc = LD.life.areaTasks(a);
-    return areaHead(a, st) + suggest + '<div class="tiles">' + tiles + '</div><div class="cards">' + LD.more.workoutCard() + stepsCard + tc.timeline + tc.total + tc.weekly + tc.weekday + sessCard + log + LD.more.sectionCharts(a) + habitGridCard(a) + plans + notesCard(a) + '</div>';
+    return areaHead(a, st) + suggest + '<div class="tiles">' + tiles + '</div><div class="cards">' + LD.gym.moveCard() + stepsCard + tc.timeline + tc.total + tc.weekly + tc.weekday + sessCard + log + LD.more.sectionCharts(a) + habitGridCard(a) + notesCard(a) + '</div>';
   }
 
   /* ---- upkeep ---- */
@@ -527,7 +521,7 @@
       '<button class="btn" data-act="export">Download backup</button><label class="btn" style="cursor:pointer">Restore backup<input type="file" accept="application/json,.json" data-import hidden></label>' +
       (S.state.demo ? '<button class="btn primary" data-act="demo-clear">Clear demo data</button>' : '<button class="btn ghost" data-act="demo-load">Show demo data</button>') +
       '<button class="btn danger" data-act="reset">Erase everything</button></div>' + LD.more.safetyCopies() + '</section>';
-    return '<h2 class="section-title" style="margin-top:4px">Settings</h2><div class="cards flow wide">' + LD.options.settingsCard() + targets + look + sections + habits + LD.life.settingsCards() + LD.weather.card() + chores + day + LD.more.remindersCard() + rewards + syncCard() + data + LD.options.deletedCard() + '</div>' +
+    return '<h2 class="section-title" style="margin-top:4px">Settings</h2><div class="cards flow wide">' + LD.options.settingsCard() + targets + look + sections + habits + LD.life.settingsCards() + LD.gym.settingsCard() + LD.weather.card() + chores + day + LD.more.remindersCard() + rewards + syncCard() + data + LD.options.deletedCard() + '</div>' +
       '<p class="version">' + esc(S.name()) + ' version ' + esc(C.version) + '</p>';
   }
   /* choose what grows for each section (shown on the Grove page) */
@@ -622,10 +616,10 @@
     var ae = document.activeElement, key = ae && ae.dataset ? ae.dataset.key : null;
     charts = [];
     $nav.innerHTML = nav(a && !S.isOn('areas', a) ? '' : r, st);
-    var extra = LD.pages[r];
+    var extra = LD.pages[LD.pageKey(r)];
     if (r === 'journey') html = journey(st);
     else if (sub[0] === 'settings') html = settings(st);   /* settings/easy and the like open at that card */
-    else if (extra) html = extra(st);
+    else if (extra) html = extra(st, sub);
     else if (a && S.isOn('areas', a)) html = areaPage(a, st);
     else html = home(st);
     document.body.classList.toggle('nofx', !S.state.settings.ui.fx);
@@ -637,6 +631,7 @@
     $app.innerHTML = banner() + back + html;
     document.body.dataset.dots = S.state.settings.ui.dots;
     LD.options.layout($app, a && !S.isOn('areas', a) ? '' : r);   /* the owner's order, hidden and folded cards */
+    LD.gym.after(sub);   /* the bar at the foot of the screen while a workout is running */
     mount();
     $tip.hidden = true;
     if (view.pop) {   /* the box that was just ticked gives a small bounce */
@@ -646,7 +641,7 @@
     }
     if (key) { var el = $app.querySelector('[data-key="' + key + '"]'); if (el) el.focus({ preventScroll: true }); }
     var gt = sub[0] === 'g' ? C.groups.filter(function (g) { return g.id === sub[1]; })[0] : null;
-    document.title = ({ journey: 'Journey', settings: 'Settings', grove: 'Grove', week: 'Week in review', stats: 'Stats', focus: 'Focus', shop: 'Bank and shop', weather: 'Weather' }[sub[0]] || (gt && gt.name) || (a && S.isOn('areas', a) ? a.name : 'Today')) + ' · ' + S.name();
+    document.title = ({ journey: 'Journey', settings: 'Settings', grove: 'Grove', week: 'Week in review', stats: 'Stats', focus: 'Focus', shop: 'Bank and shop', weather: 'Weather', gym: 'Workouts' }[sub[0]] || (gt && gt.name) || (a && S.isOn('areas', a) ? a.name : 'Today')) + ' · ' + S.name();
   }
 
   /* ---------------- effects ---------------- */
