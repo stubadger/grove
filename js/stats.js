@@ -142,7 +142,7 @@
     }, { head: ['Day', 'Tasks done', 'Share of list', 'XP'], rows: D.range(today, 60).reverse().map(function (d) { var v = G.dayPct(d); return [D.fmt(d), v == null ? 'Nothing logged' : String(G.tasks(null, d)), v == null ? '–' : Math.round(v * 100) + '%', String((st.perDay[d] || { total: 0 }).total)]; }) }, scale, 'span2');
 
     /* everything you did, day by day and added up */
-    var tc = L.taskCharts({ word: '', color: '#a7c957', count: count, what: 'Each habit, chore, workout, step goal reached and harvested focus session counts as one.' });
+    var tc = L.taskCharts({ word: '', color: '#a7c957', count: count, what: 'Each habit, chore, workout, movement break, step goal reached and harvested focus session counts as one.' });
 
     var d90 = D.range(D.add(today, -1), 90).filter(live);   /* up to yesterday: a day in progress would pull it down */
     if (!d90.length) d90 = [today];

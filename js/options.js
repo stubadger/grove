@@ -370,7 +370,7 @@
       group('More', btns(B('Make a copy', function () { var c = JSON.parse(JSON.stringify(m)); c.id = newId('m'); c.name += ' (copy)'; c.custom = true; delete c.removed; set().custom.meals.push(c); S.save(); go('meals', c.id); }), edited('meals', id), bin('meals', id, m.name))) };
   };
   var QK = function () {
-    return [['workouts', 'Workouts'], ['stepgoal', 'Days the step goal is reached'], ['chores', 'Any chores']].concat(S.habits().map(function (h) { return ['habit:' + h.id, 'Days of: ' + U().txt(h)]; })).concat(S.chores().map(function (c) { return ['chore:' + c.id, 'Times: ' + S.text(c)]; }));
+    return [['workouts', 'Workouts'], ['breaks', 'Movement breaks'], ['stepgoal', 'Days the step goal is reached'], ['chores', 'Any chores']].concat(S.habits().map(function (h) { return ['habit:' + h.id, 'Days of: ' + U().txt(h)]; })).concat(S.chores().map(function (c) { return ['chore:' + c.id, 'Times: ' + S.text(c)]; }));
   };
   KIND.quests = function (id) {
     var q = Q.def(id), ws = D.weekStart(D.today()), now = Q.state(ws).filter(function (x) { return x.q.id === id; })[0], wk = S.week(ws).quests || []; if (!q || (q.removed && !now)) return null;
@@ -400,7 +400,10 @@
   ADD.quests = function () { var id = newId('q'); set().custom.quests.push({ id: id, area: 'upkeep', kind: 'chores', text: 'Finish {n} chores', min: 2, max: 6 }); S.save(); start('quests', id); };
 
   /* ================= workouts ================= */
-  function plansEdit(fn) { var s = set(); if (!s.lists.plans) s.lists.plans = JSON.parse(JSON.stringify(C.workouts.allPlans)); fn(s.lists.plans); S.save(); }
+  function plansEdit(fn) { var s = set(); var have = s.lists.plans ? ids(s.lists.plans) : [];
+    /* start from what is on screen: it also has sessions that came with Grove after the owner made a list of their own */
+    if (!s.lists.plans || C.workouts.allPlans.some(function (p) { return have.indexOf(p.id) < 0; })) s.lists.plans = JSON.parse(JSON.stringify(C.workouts.allPlans));
+    fn(s.lists.plans); S.save(); }
   function findEx(list, k) { var r = null; list.forEach(function (p) { p.exercises.forEach(function (e, i) { if (!r && e.k === k && !e.removed && !p.removed) r = { p: p, e: e, i: i }; }); }); return r; }
   KIND.minimum = function () {
     var m = C.workouts.minimum, ed = function (k) { return function (v) { var o = { name: C.workouts.minimum.name, text: C.workouts.minimum.text }; o[k] = v; set().lists.minimum = o; }; };
@@ -726,10 +729,10 @@
       s.focus.label = S.baseList('labels')[0]; s.focus.mins = C.focus.mins;
     });
   };
-  var NAMES = { areas: 'Section', habits: 'Habit', chores: 'Chore', trackers: 'Tracker', treats: 'Treat', meals: 'Meal', quests: 'Quest', milestones: 'Milestone', lifts: 'Library exercise' };
+  var NAMES = { areas: 'Section', habits: 'Habit', chores: 'Chore', trackers: 'Tracker', treats: 'Treat', meals: 'Meal', quests: 'Quest', milestones: 'Milestone', lifts: 'Library exercise', breaks: 'Movement break' };
   O.deletedCard = function () {
     var s = set(), out = [], nameOf = function (x) { return String(x.name || (x.id && s.text[x.id]) || x.text || x.id).replace('{n}', 'a few'); };
-    for (var kind in NAMES) (C[kind] || []).concat(kind === 'areas' || kind === 'quests' || kind === 'lifts' ? [] : s.custom[kind] || []).forEach(function (x) { if (x.removed) out.push({ kind: kind, id: x.id, name: kind === 'habits' ? U().txt(x) : nameOf(x) }); });
+    for (var kind in NAMES) (C[kind] || []).concat(kind === 'areas' || kind === 'quests' || kind === 'lifts' || kind === 'breaks' ? [] : s.custom[kind] || []).forEach(function (x) { if (x.removed) out.push({ kind: kind, id: x.id, name: kind === 'habits' ? U().txt(x) : nameOf(x) }); });
     C.workouts.allPlans.forEach(function (p) { if (p.removed) out.push({ kind: 'plans', id: p.id, name: p.name }); else p.exercises.forEach(function (e) { if (e.removed) out.push({ kind: 'exercises', id: e.k, name: e.name }); }); });
     return '<section class="card" id="deleted"><header><h3>' + U().icon('list') + ' Deleted things</h3></header>' + (out.length ? '<p class="sub">Their history and XP were kept. Restore puts one back where it was.</p>' + out.map(function (x) {
       return '<div class="sw"><span class="nm">' + esc(x.name) + '<small>' + (NAMES[x.kind] || (x.kind === 'plans' ? 'Session' : 'Exercise')) + '</small></span><button class="btn sm" data-act="opt-restore" data-kind="' + x.kind + '" data-id="' + esc(x.id) + '">Restore</button></div>';

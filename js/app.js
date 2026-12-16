@@ -218,7 +218,7 @@
     var prev = 0, cards = '', study = S.isOn('areas', LD.areaById.study);
     C.groups.forEach(function (g) {
       var now = isToday && hr >= prev && hr < g.until; prev = g.until;
-      if (g.id === 'day') cards += moveCard(date, isToday) + LD.gym.homeCard(date, isToday, weekDays(date)) + (isToday && study ? LD.life.focusPanel() : '');
+      if (g.id === 'day') cards += moveCard(date, isToday) + LD.gym.homeCard(date, isToday, weekDays(date)) + LD.breaks.card(date, isToday) + (isToday && study ? LD.life.focusPanel() : '');
       cards += groupCard(g, date, now, isToday);
     });
     return top + '<div class="cards flow">' + (isToday ? lastNight(date) : '') + cards + choreCard(date) + taskCard(date) + (S.state.settings.ui.checkin ? LD.more.feelCard(date) : '') + (isToday ? LD.more.questsCard() : '') + '</div>' +
@@ -329,7 +329,7 @@
     }, { head: ['Week of', 'Full', '10-minute'], rows: weeks.map(function (w, i) { return [wl[i], String(wk[i].full), String(wk[i].min)]; }).reverse() });
     var log = LD.gym.recentCard(8);
     var tc = LD.life.areaTasks(a);
-    return areaHead(a, st) + suggest + '<div class="tiles">' + tiles + '</div><div class="cards">' + LD.gym.moveCard() + stepsCard + tc.timeline + tc.total + tc.weekly + tc.weekday + sessCard + log + LD.more.sectionCharts(a) + habitGridCard(a) + notesCard(a) + '</div>';
+    return areaHead(a, st) + suggest + '<div class="tiles">' + tiles + '</div><div class="cards">' + LD.gym.moveCard() + LD.breaks.card(today, true) + LD.breaks.charts() + stepsCard + tc.timeline + tc.total + tc.weekly + tc.weekday + sessCard + log + LD.more.sectionCharts(a) + habitGridCard(a) + notesCard(a) + '</div>';
   }
 
   /* ---- upkeep ---- */
@@ -505,7 +505,7 @@
 
     var rewards = '<section class="card"><header><h3>' + icon('star') + ' Rewards</h3></header><p class="sub">How much XP things are worth. Changing these re-scores your history too.</p><div class="fields">' +
       fld('Each habit tick', 'xp', 'tick', 'number', S.xp('tick'), 'min="1" max="100"') + fld('Full workout', 'xp', 'workoutFull', 'number', S.xp('workoutFull'), 'min="1" max="200"') +
-      fld('10-minute workout', 'xp', 'workoutMin', 'number', S.xp('workoutMin'), 'min="1" max="200"') +
+      fld('10-minute workout', 'xp', 'workoutMin', 'number', S.xp('workoutMin'), 'min="1" max="200"') + fld('Each movement break', 'xp', 'breakDone', 'number', S.xp('breakDone'), 'min="0" max="50"') +
       fld('Each tracker filled in', 'xp', 'track', 'number', S.xp('track'), 'min="0" max="50"') + fld('Finishing an Easy day', 'xp', 'easyDone', 'number', S.xp('easyDone'), 'min="0" max="200"') +
       fld('Each top-three task', 'xp', 'task', 'number', S.xp('task'), 'min="0" max="200"') + fld('Energy or mood tap', 'xp', 'checkin', 'number', S.xp('checkin'), 'min="0" max="50"') +
       fld('Each minute of focus', 'xp', 'focusPerMin', 'number', S.xp('focusPerMin'), 'min="0" max="5" step="0.05"') + fld('Steps, up to', 'xp', 'stepsMax', 'number', S.xp('stepsMax'), 'min="0" max="200"') +

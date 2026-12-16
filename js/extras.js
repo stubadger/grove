@@ -29,6 +29,7 @@
         var group = q.kind === 'group' ? S.habitsFor(d).filter(function (h) { return h.group === q.ref; }) : null;
         if (q.kind === 'habit') { if (ck[q.ref]) n++; }
         else if (q.kind === 'workouts') { if (day.workout) n++; }
+        else if (q.kind === 'breaks') { n += (day.breaks || []).length; }
         else if (q.kind === 'stepgoal') { if (day.steps && day.steps >= G.goalFor(day)) n++; }
         else if (q.kind === 'chore') { if ((S.state.chores[q.ref] || []).indexOf(d) >= 0) n++; }
         else if (q.kind === 'chores') { for (id in S.state.chores) if (S.state.chores[id].indexOf(d) >= 0) n++; }

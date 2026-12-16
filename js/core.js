@@ -33,7 +33,7 @@
      Anything from config.js can be renamed, changed, reordered or deleted in the app (the ⋯ buttons, js/options.js).
      The changes live in settings (edit, gone, orders, lists, xp) and S.apply() lays them over the config lists, so the
      rest of the app just reads C.* and sees the result. Deleted things stay in the lists marked removed: their history counts. */
-  var EDIT_KINDS = ['areas', 'habits', 'chores', 'trackers', 'treats', 'meals', 'quests', 'groups', 'ranks', 'milestones', 'decor', 'lifts'], BASE = {};
+  var EDIT_KINDS = ['areas', 'habits', 'chores', 'trackers', 'treats', 'meals', 'quests', 'groups', 'ranks', 'milestones', 'decor', 'lifts', 'breaks'], BASE = {};
   var copy = function (o) { return JSON.parse(JSON.stringify(o)); };
   var shallow = function (o) { var c = {}, k; for (k in o) c[k] = o[k]; return c; };
   function keep(kind, list) { BASE[kind] = list.map(function (o) { return { o: o, was: shallow(o) }; }); }
@@ -62,7 +62,7 @@
       s.plants = {};                             // section id -> plant id
       s.text = {};                               // habit or chore id -> renamed text
       s.xp = {};                                 // overrides for config xp values
-      s.custom = { habits: [], chores: [], meals: [], trackers: [], treats: [], areas: [], quests: [], lifts: [] };   // items added by the owner
+      s.custom = { habits: [], chores: [], meals: [], trackers: [], treats: [], areas: [], quests: [], lifts: [], breaks: [] };   // items added by the owner
       s.decor = {};                              // decoration id -> false when hidden
       s.days = {};                               // habit id -> weekdays it applies on (0 = Monday); absent means every day
       s.group = {};                              // habit id -> the card it was moved to (morning, day, evening)
@@ -103,6 +103,8 @@
       if (!s.custom.areas) s.custom.areas = [];
       if (!s.custom.quests) s.custom.quests = [];
       if (!s.custom.lifts) s.custom.lifts = [];
+      if (!s.custom.breaks) s.custom.breaks = [];
+      if (s.gym.view === undefined && s.gym.have) ['cable', 'machine', 'other'].forEach(function (k) { if (s.gym.have.indexOf(k) < 0) s.gym.have = s.gym.have.concat([k]); });   /* once, when the program arrived: it uses the home gym */
       for (var gk in C.gymDefaults) if (s.gym[gk] === undefined) s.gym[gk] = C.gymDefaults[gk];
       for (var fk in b.settings.focus) if (s.focus[fk] === undefined) s.focus[fk] = b.settings.focus[fk];
       st.settings = s;
@@ -242,8 +244,8 @@
           if (o.name) o.name = plain(o.name);
         });
       });
-      ['areas', 'quests', 'lifts'].forEach(function (kind) {   /* lists that mix the owner's own items in */
-        var own = (s.custom[kind] || []).map(function (x) { var c = shallow(x); c.custom = true; if (c.name != null) c.name = plain(c.name) || (kind === 'lifts' ? 'Exercise' : 'Section'); return c; });
+      ['areas', 'quests', 'lifts', 'breaks'].forEach(function (kind) {   /* lists that mix the owner's own items in */
+        var own = (s.custom[kind] || []).map(function (x) { var c = shallow(x); c.custom = true; if (c.name != null) c.name = plain(c.name) || ({ lifts: 'Exercise', breaks: 'Break' }[kind] || 'Section'); return c; });
         var all = S.sorted(kind, BASE[kind].map(function (b) { return b.o; }).concat(own), s);
         C[kind].length = 0; Array.prototype.push.apply(C[kind], all);
       });
@@ -251,7 +253,14 @@
       C.areas.forEach(function (a) { LD.areaById[a.id] = a; });
       LD.liftById = {}; C.lifts.forEach(function (x) { LD.liftById[x.id] = x; });
       /* exercises keep a fixed key (k), so renaming one keeps its history. allPlans still has the deleted ones, for names in the log. */
-      var plans = copy(L.plans || BASE_LIST.plans);
+      var plans = copy(BASE_LIST.plans);
+      if (L.plans) {   /* the owner has a list of their own: sessions Grove has gained since then join the front of it */
+        var mine = copy(L.plans), has = {}, fresh; mine.forEach(function (p) { has[p.id] = 1; });
+        fresh = plans.filter(function (p) { return !has[p.id]; });
+        /* when the program first arrives it becomes the rotation, and the older sessions wait in the list */
+        if (fresh.some(function (p) { return p.program; }) && !mine.some(function (p) { return p.program; })) mine.forEach(function (p) { p.turn = false; });
+        plans = fresh.concat(mine);
+      }
       plans.forEach(function (p) { p.exercises.forEach(function (x) { if (!x.k) x.k = LD.exKey(x.name); }); });
       C.workouts.allPlans = plans;
       C.workouts.plans = plans.filter(function (p) { return !p.removed; }).map(function (p) { var c = shallow(p); c.exercises = p.exercises.filter(function (x) { return !x.removed; }); return c; });
@@ -524,13 +533,13 @@
           day.steps = Math.max(1200, Math.round((3600 + 4600 * prog + (rnd() - 0.5) * 3800) / 10) * 10);
           if ([0, 2, 4].indexOf(D.dow(d)) >= 0 && rnd() < 0.4 + 0.5 * prog) {
             var full = rnd() < 0.75;
-            var pl = C.workouts.plans[flip % C.workouts.plans.length];
+            var turns = C.workouts.plans.filter(function (p) { return p.turn !== false; }), pl = turns[flip % turns.length];
             day.workout = { kind: full ? 'full' : 'min', plan: full ? pl.id : 'min' };
             if (full) {
               flip++; day.workout.at = Math.round(1020 + rnd() * 120); day.workout.secs = Math.round(1500 + rnd() * 1300); day.workout.log = [];
               pl.exercises.forEach(function (e, ei) {
-                var sets = [], kg = Math.round((8 + ei * 4 + prog * 10 + rnd() * 2) * 2) / 2, l = LD.liftById[e.k];
-                for (var q = 0; q < 3; q++) sets.push(l.type === 't' ? { t: Math.round(30 + prog * 25 + rnd() * 8) } : l.type === 'b' ? { r: Math.round(4 + prog * 5 + rnd() * 2) } : { w: kg, r: Math.round(8 + rnd() * 4) });
+                var l = LD.liftById[e.k], sets = [], kg = Math.round(({ barbell: 34, kettlebell: 12, dumbbell: 7, cable: 22, machine: 18 }[l.eq] || 8) * (1 + prog * 0.5) * 2 + rnd() * 2) / 2;
+                for (var q = 0, sn = parseInt(e.sets, 10) || 3; q < sn; q++) sets.push(l.type === 't' ? { t: Math.round(30 + prog * 25 + rnd() * 8) } : l.type === 'b' ? { r: Math.round(4 + prog * 5 + rnd() * 2) } : { w: kg, r: Math.round(8 + rnd() * 4) });
                 day.workout.log.push({ k: e.k, s: sets });
               });
             }
@@ -549,6 +558,7 @@
             var fm = [25, 45, 60][Math.floor(rnd() * 3)], fok = rnd() < 0.8;
             day.focus = [{ s: Math.round(560 + rnd() * 600), m: fok ? fm : Math.round(fm * rnd()), ok: fok ? 1 : 0, l: C.focus.labels[Math.floor(rnd() * 3)], p: ['sunflower', 'bluebell', 'foxglove'][Math.floor(rnd() * 3)] }];
           }
+          if (rnd() < 0.35 + 0.35 * prog) { day.breaks = []; for (var bn = 1 + Math.floor(rnd() * (1 + prog * 3)); bn > 0; bn--) day.breaks.push({ s: Math.round(570 + rnd() * 620), id: C.breaks[Math.floor(rnd() * 5)].id, m: 200 }); }
           if (i % 17 === 5) day.buys = [{ id: 'takeaway', c: 1200, k: 'treat', n: 'Takeaway dinner' }];
           if (rnd() < 0.8) {
             var lift = day.checks.bed ? 0.5 : 0;
@@ -612,6 +622,7 @@
         for (var id in (day.checks || {})) { var h = S.habit(id); if (h) add(h.area, h.xp != null ? h.xp : S.xp('tick')); }
         add('move', G.stepsXP(day));
         if (day.workout) add('move', S.xp(day.workout.kind === 'full' ? 'workoutFull' : 'workoutMin'));
+        if (day.breaks) add('move', Math.min(C.breakMax, day.breaks.length) * S.xp('breakDone'));
         (day.tasks || []).forEach(function (t) { if (t.d) add('tasks', C.xp.task); });
         if (day.energy) add('upkeep', C.xp.checkin);   /* noticing how you are counts as looking after yourself */
         if (day.mood) add('upkeep', C.xp.checkin);
@@ -684,7 +695,7 @@
     },
 
     /* How many tasks got done on a date, in total and by section. A task is a ticked habit, a chore, a workout, a step
-       goal reached, a harvested focus session or a finished top-three item. Habits and chores since switched off or
+       goal reached, a movement break, a harvested focus session or a finished top-three item. Habits and chores since switched off or
        removed still count, so history never shrinks. Every chart that counts tasks reads this. */
     tasksOn: function (date) {
       var out = { n: 0, areas: {} }, day = S.state.days[date], add = function (a, k) { out.areas[a] = (out.areas[a] || 0) + k; out.n += k; };
@@ -692,6 +703,7 @@
         for (var id in (day.checks || {})) { var h = day.checks[id] && S.habit(id); if (h) add(h.area, 1); }
         if (day.steps && day.steps >= G.goalFor(day)) add('move', 1);
         if (day.workout) add('move', 1);
+        if (day.breaks && day.breaks.length) add('move', Math.min(C.breakMax, day.breaks.length));
         (day.tasks || []).forEach(function (t) { if (t.d) add('tasks', 1); });
         (day.focus || []).forEach(function (fs) { if (fs.ok) add('study', 1); });
       }

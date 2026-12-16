@@ -6,10 +6,13 @@
    Sessions from before this page have day.workout.sets (one weight per exercise) or nothing at all; entries() reads all three.
    The workout in progress lives on this device only ('grove.lift'), so it survives a reload. Records, totals and muscle counts are always worked out, never stored.
 
+   The program itself (sessions, how-to notes) is js/program.js and the pictures are js/moves.js. A session's exercise can carry a part (warm, main, end),
+   ss (go straight to the next one) and a target range like '3 × 8 to 12', which is what the "go up a little" hint reads.
+
    Pages: #/gym, #/gym/exercises, #/gym/history, #/gym/x/<exercise id> */
 (function () {
   'use strict';
-  var C = LD.config, S = LD.store, G = LD.game, D = LD.date, CH = LD.charts, B = LD.body, O = LD.options, K = O.kit;
+  var C = LD.config, S = LD.store, G = LD.game, D = LD.date, CH = LD.charts, B = LD.body, O = LD.options, K = O.kit, MV = LD.moves;
   var esc = CH.esc, num = CH.num, Y = LD.gym = {}, U = function () { return LD.ui; }, gym = function () { return S.state.settings.gym; };
   var short = { day: 'numeric', month: 'short' }, F = K.F, Btn = K.B, fields = K.fields;
   var copy = function (o) { return JSON.parse(JSON.stringify(o)); };
@@ -30,15 +33,29 @@
   function lift(k) {
     if (LD.liftById[k]) return LD.liftById[k];
     var p = planEx(k), key = p && LD.exKey(p.name), same = key && C.lifts.filter(function (x) { return LD.exKey(x.name) === key; })[0];
-    return { id: k, name: p ? p.name : k, eq: same ? same.eq : '', type: same ? same.type : 'w', m: same ? same.m : [], h: same ? same.h : [], tip: same ? same.tip : '', loose: true };
+    return { id: k, name: p ? p.name : k, eq: same ? same.eq : '', type: same ? same.type : 'w', m: same ? same.m : [], h: same ? same.h : [], tip: same ? same.tip : '', pic: same ? same.id : null, loose: true };
   }
   function name(k) { var p = planEx(k), l = LD.liftById[k]; return p ? p.name : l ? l.name : k; }
   Y.name = name;
+  Y.lift = lift;
+  /* what an exercise is for: its muscles, or what it loosens */
+  var what = Y.what = function (l) { return l.m.length ? muscleNames(l.m) : l.area || ''; };
+  var pic = Y.pic = function (k) { return lift(k).pic || k; };
+  /* the muscles the owner is going easy on that this exercise loads */
+  function loads(l) { return (gym().easy || []).filter(function (m) { return l.m.indexOf(m) >= 0 || l.h.indexOf(m) >= 0 || ((C.loads || {})[m] || []).indexOf(l.id) >= 0; }); }
+  var loadTag = function (l) { var x = loads(l); return x.length ? ' <em class="easytag">loads ' + x.map(function (m) { return C.muscles[m].toLowerCase(); }).join(', ') + '</em>' : ''; };
+  var video = function (k) { return 'https://www.youtube.com/results?search_query=' + encodeURIComponent('how to do ' + name(k).replace(/[’']/g, '') + ' exercise form'); };
+  /* steps, easier and harder, and a way to see a real person do it */
+  function howTo(k, open) {
+    var h = C.how[pic(k)], l = lift(k); if (!h && !l.tip) return '';
+    return '<details class="how"' + (open ? ' open' : '') + '><summary>How to do it</summary>' + (h ? '<ol>' + h.steps.map(function (s) { return '<li>' + esc(s) + '</li>'; }).join('') + '</ol>' + (h.easier ? '<p><b>Easier:</b> ' + esc(h.easier) + '</p>' : '') + (h.harder ? '<p><b>Harder:</b> ' + esc(h.harder) + '</p>' : '') : '<p>' + esc(l.tip) + '</p>') +
+      '<a class="vid" href="' + esc(video(k)) + '" target="_blank" rel="noopener noreferrer">' + U().icon('play') + ' Watch a real person do it (YouTube)</a></details>';
+  }
   var eqName = function (l) { return C.equipment[l.eq] || ''; };
   var muscleNames = function (list) { return list.map(function (m) { return C.muscles[m]; }).join(', '); };
   var weighted = function (l) { return /dumbbell|barbell|kettlebell|machine|cable/.test(l.eq); };
   /* the fields a set has, by kind of exercise */
-  function cols(l) { return l.type === 'w' ? ['w', 'r'] : l.type === 'b' ? ['w', 'r'] : l.type === 'c' ? ['m', 't'] : weighted(l) ? ['w', 't'] : ['t']; }
+  function cols(l) { return l.type === 'w' ? ['w', 'r'] : l.type === 'b' ? (l.area ? ['r'] : ['w', 'r']) : l.type === 'c' ? ['m', 't'] : weighted(l) ? ['w', 't'] : ['t']; }
   var HEAD = { w: 'kg', r: 'Reps', t: 'Time', m: 'km' };
   function clock(s) { s = Math.max(0, Math.round(s)); var h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60; return (h ? h + ':' + (m < 10 ? '0' : '') : '') + m + ':' + (x < 10 ? '0' : '') + x; }
   function mins(s) { var m = Math.round(s / 60); return m < 60 ? m + ' min' : Math.floor(m / 60) + ' h ' + (m % 60 ? m % 60 + ' min' : ''); }
@@ -57,8 +74,9 @@
   }
   /* '3 × 10 each side', '3 × 30 seconds', '3 × 1 minute' */
   function scheme(text, l) {
-    var m = /(\d+)\s*[×x*]\s*(\d+)?\s*(.*)/i.exec(text || '') || [], n = Math.min(12, Math.max(1, +m[1] || 3)), v = +m[2] || null, out = { n: n, r: null, t: null };
+    var m = /(\d+)\s*[×x*]\s*(\d+)?\s*(.*)/i.exec(text || '') || [], n = Math.min(12, Math.max(1, +m[1] || 3)), v = +m[2] || null, out = { n: n, r: null, t: null, hi: null }, up = /^(?:to|-|–)\s*(\d+)/.exec(m[3] || '');
     if (/^min/i.test(m[3] || '')) out.t = v * 60; else if (/^(s\b|sec)/i.test(m[3] || '') || l.type === 't') out.t = v; else if (l.type !== 'c') out.r = v;
+    if (up && +up[1] > v) out.hi = +up[1];
     return out;
   }
   var schemeText = function (l, n, v) { return n + (v ? ' × ' + (l.type === 't' ? v + ' seconds' : v) : l.type === 'c' ? ' × any distance' : ' × as many as you can'); };
@@ -156,6 +174,9 @@
       return sum(exs.map(function (x) { return x.n * (x.l.m.some(function (m) { return p.m.indexOf(m) >= 0; }) ? 1 : x.l.h.some(function (m) { return p.m.indexOf(m) >= 0; }) ? 0.5 : 0); }));
     });
   }
+  /* Once today's session is in, the next one is already up: there is always a next workout, even on the same day. */
+  var loggedToday = function () { var w = S.day(D.today()).workout; return !!(w && w.log && w.kind === 'full'); };
+  var upNext = function () { return G.nextPlan(loggedToday() ? D.add(D.today(), 1) : D.today()); };
   var exOf = function (list) { return list.reduce(function (a, h) { return a.concat(h.ex); }, []); };
   var since = function (n) { var from = D.add(D.today(), 1 - n); return hist().filter(function (h) { return h.d >= from && h.d <= D.today(); }); };
 
@@ -169,7 +190,7 @@
   var liveEx = function () { return lv.ex.map(function (e) { var l = lift(e.k), d = e.s.filter(function (s) { return s.d && working(s); }); return { k: e.k, l: l, s: d, n: d.length, vol: sum(d.map(function (s) { return (s.w || 0) * (s.r || 0); })) }; }); };
   var blankSets = function (n) { var a = []; while (n-- > 0) a.push({}); return a; };
   function entryFor(k, n, v) { var l = lift(k), e = { k: k, s: blankSets(n || 3) }; if (v) e.g = l.type === 't' ? { t: v } : l.type === 'c' ? {} : { r: v }; return e; }
-  function fromPlan(p) { return p.exercises.map(function (e) { var sc = scheme(e.sets, lift(e.k)), x = entryFor(e.k, sc.n, sc.r || sc.t); if (e.rest != null) x.rest = e.rest; return x; }); }
+  function fromPlan(p) { return p.exercises.map(function (e) { var sc = scheme(e.sets, lift(e.k)), x = entryFor(e.k, sc.n, sc.r || sc.t); if (e.rest != null) x.rest = e.rest; if (e.ss) x.ss = 1; if (e.part) x.part = e.part; x.tg = String(e.sets || ''); return x; }); }
   function begin(o) {
     if (lv) { U().toast(lv.edit ? 'Finish the changes you are making first.' : 'A workout is already running.'); show(); return; }
     var n = new Date();
@@ -178,13 +199,16 @@
     arm = null; keep(); if (!lv.edit) { sound(); stayAwake(); tickOn(); }
     O.close(true); show();
   }
-  function show() { if (location.hash === '#/gym') { U().render(); window.scrollTo(0, 0); } else location.hash = '#/gym'; }
+  function toTop() { var el = document.getElementById('live'); if (el) window.scrollTo(0, Math.max(0, el.getBoundingClientRect().top + window.pageYOffset - document.getElementById('nav').offsetHeight - 6)); }
+  function show() {   /* open the workout with its heading just under the top bar */
+    if (location.hash === '#/gym') { U().render(); toTop(); } else { location.hash = '#/gym'; setTimeout(toTop, 60); }
+  }
   LD.actions['gym-start'] = function (d) {
     if (d.kind === 'ready') { var r = K.one(C.readyMade, d.id); return begin({ name: r.name, plan: 'ready:' + r.id, ex: r.ex.map(function (x) { return entryFor(x[0], x[1], x[2]); }) }); }
     if (d.kind === 'min') return begin({ name: C.workouts.minimum.name, plan: 'min', kind: 'min', ex: C.quickEx.map(function (x) { return entryFor(x[0], x[1], x[2]); }) });
     if (d.kind === 'empty') return begin({ name: partOfDay() + ' workout' });
     if (d.kind === 'again') { var w = S.day(d.id).workout; return begin({ name: title(w), plan: w.plan, kind: w.kind, ex: entries(w).map(function (e) { return { k: e.k, s: e.s.map(function (s) { return s.y ? { y: s.y } : {}; }) }; }) }); }
-    var p = K.one(C.workouts.plans, d.id || G.nextPlan(D.today()));
+    var p = K.one(C.workouts.plans, d.id || upNext());
     if (p) begin({ name: p.name, plan: p.id, ex: fromPlan(p) });
   };
   var partOfDay = function () { var h = D.hour(); return h < 12 ? 'Morning' : h < 18 ? 'Afternoon' : 'Evening'; };
@@ -237,6 +261,13 @@
       U().toast(late ? 'Your rest finished a while ago. Carry on when you are ready.' : 'Rest done. Next set when you are ready.');
       bar();
     }
+    if (lv.sw && !lv.sw.rang) {   /* a timed set has reached its target: stretches move on by themselves, holds may go longer */
+      var se = lv.ex[lv.sw.i], aim = se && se.g && se.g.t;
+      if (aim && Date.now() - lv.sw.t0 >= aim * 1000) {
+        var si = lv.sw.i, sj = lv.sw.j; chime();
+        if (se.part === 'warm' || se.part === 'end') { se.s[sj].t = aim; lv.sw = null; tickSet(si, sj); paint(); } else { lv.sw.rang = 1; keep(); U().toast('That is your target. Stop when you like.'); }
+      }
+    }
     if (document.hidden) return;
     var t = clock(elapsed()), each = function (q, f) { Array.prototype.forEach.call(document.querySelectorAll(q), f); };
     each('[data-gel]', function (el) { el.textContent = t; });
@@ -282,6 +313,7 @@
     if (got.length) { s.p = 1; U().toast('New record. ' + name(e.k) + ', ' + got[0][1].toLowerCase() + ': ' + got[0][2]); }
     var left = lv.ex.some(function (x) { return x.s.some(function (y) { return !y.d; }); });
     if (gym().auto && !e.ss && left) rest(restFor(e));
+    if (view() === 'one') { var was = lv.cur; lv.cur = nextUp(i, j); if (lv.cur !== was) lv.hop = 1; }
     keep();
   }
   LD.actions['gym-tick'] = function (d) { sound(); tickSet(+d.i, +d.j); paint(); };
@@ -293,7 +325,7 @@
   };
   LD.actions['gym-prev'] = function (d) { var x = at(d), p = lastTime(x.e.k, lv.date), from = p && (p.s[+d.j] || p.s[p.s.length - 1]); if (from) cols(lift(x.e.k)).forEach(function (c) { if (from[c]) x.s[c] = from[c]; }); keep(); paint(); };
   LD.actions['gym-addset'] = function (d) { lv.ex[+d.i].s.push({}); keep(); paint(); };
-  LD.actions['gym-addex'] = function () { picker({ title: 'Add exercises', have: lv.ex.map(function (e) { return e.k; }), done: function (list) { list.forEach(function (k) { var p = lastTime(k, lv.date); lv.ex.push(entryFor(k, p ? p.s.length : 3)); }); keep(); U().render(); } }); };
+  LD.actions['gym-addex'] = function () { picker({ title: 'Add exercises', have: lv.ex.map(function (e) { return e.k; }), done: function (list) { var was = lv.ex.length; list.forEach(function (k) { var p = lastTime(k, lv.date); lv.ex.push(entryFor(k, p ? p.s.length : 3)); }); if (list.length) lv.cur = was; keep(); U().render(); } }); };
   function twice(key, fn) { if (arm === key) { arm = null; fn(); return; } arm = key; paint(); setTimeout(function () { if (arm === key) { arm = null; if (lv) paint(); } }, 5000); }
   LD.actions['gym-discard'] = function () { if (lv) twice('discard', function () { var e = lv.edit; end(); U().render(); U().toast(e ? 'Left as it was' : 'Workout thrown away. Nothing was logged.'); }); };
   function end() { lv = null; keep(); if (awake) try { awake.release(); } catch (e) {} bar(); }
@@ -320,17 +352,60 @@
   };
   document.addEventListener('keydown', function (e) { if (e.key === 'Enter' && e.target.dataset && e.target.dataset.gs) e.target.blur(); });
 
+  /* ---- one exercise at a time ----
+     The order sets are done in: exercises joined by ss take turns, set by set. */
+  var view = function () { return lv && lv.edit ? 'list' : gym().view === 'list' ? 'list' : 'one'; };
+  function order() {
+    var out = [], i = 0, j, k, g, most;
+    while (i < lv.ex.length) {
+      g = [i]; while (lv.ex[i].ss && i < lv.ex.length - 1) g.push(++i); i++;
+      most = Math.max.apply(null, g.map(function (x) { return lv.ex[x].s.length; }));
+      for (j = 0; j < most; j++) for (k = 0; k < g.length; k++) if (lv.ex[g[k]].s[j]) out.push([g[k], j]);
+    }
+    return out;
+  }
+  function nextUp(i, j) {   /* the next set still to do after this one, or the first one that was skipped */
+    var o = order(), at = -1; o.forEach(function (x, n) { if (x[0] === i && x[1] === j) at = n; });
+    var open = function (x) { return !lv.ex[x[0]].s[x[1]].d; }, hit = o.slice(at + 1).filter(open)[0] || o.filter(open)[0];
+    return hit ? hit[0] : i;
+  }
+  LD.actions['gym-go'] = function (d) { lv.cur = Math.max(0, Math.min(lv.ex.length - 1, +d.i)); lv.hop = 1; keep(); paint(); };
+  LD.actions['gym-view'] = function (d) { gym().view = d.v; S.save(); if (lv && d.v === 'one') lv.cur = nextUp(-1, -1); keep(); paint(); };
+  var PART = { warm: 'Warm-up', main: 'Main work', end: 'To finish' };
+  var partOf = function (i) { var e = lv.ex[i], same = lv.ex.filter(function (x) { return x.part === e.part; }); return PART[e.part] && same.length < lv.ex.length ? PART[e.part] + ', ' + (same.indexOf(e) + 1) + ' of ' + same.length : 'Exercise ' + (i + 1) + ' of ' + lv.ex.length; };
+  function oneView() {
+    var i = Math.max(0, Math.min(lv.ex.length - 1, lv.cur || 0)), e = lv.ex[i], l = lift(e.k), p = pic(e.k), open = -1, hop = lv.hop; lv.cur = i; delete lv.hop;
+    e.s.forEach(function (s, j) { if (open < 0 && !s.d) open = j; });
+    var other = /one each side/.test(e.tg || '') && open % 2 === 1, t = liveTotals(), next = nextUp(i, open < 0 ? e.s.length - 1 : open), after = next !== i ? next : i < lv.ex.length - 1 ? i + 1 : -1, all = t.done >= t.n;
+    if (e.ss && open >= 0) after = i + 1;
+    return '<div class="one' + (hop ? ' hop' : '') + '"><div class="segs" role="group" aria-label="Exercises in this workout">' + lv.ex.map(function (x, n) {
+      var d = x.s.filter(function (s) { return s.d; }).length; return '<button class="seg' + (n === i ? ' on' : '') + (x.ss ? ' ss' : '') + '" data-act="gym-go" data-i="' + n + '" aria-label="' + esc(name(x.k)) + ', ' + d + ' of ' + x.s.length + ' sets done"' + (n === i ? ' aria-current="step"' : '') + '><i style="width:' + Math.round(d / Math.max(1, x.s.length) * 100) + '%"></i></button>';
+    }).join('') + '</div><div class="onegrid"><div class="onepic">' + (MV.has(p) ? MV.svg(p, { live: true, flip: other }) : '<div class="nopic">' + B.svg('front', { fill: function (m) { return B.ramp[l.m.indexOf(m) >= 0 ? 4 : l.h.indexOf(m) >= 0 ? 2 : 0]; } }) + B.svg('back', { fill: function (m) { return B.ramp[l.m.indexOf(m) >= 0 ? 4 : l.h.indexOf(m) >= 0 ? 2 : 0]; } }) + '</div>') + '<span class="pt">' + partOf(i) + '</span>' + (/one each side/.test(e.tg || '') && open >= 0 ? '<span class="ps">' + (other ? 'Other side' : 'First side') + '</span>' : '') + '</div>' +
+      '<div class="oneside">' + exCard(e, i, true) + '</div></div>' +
+      (all ? '<div class="btnrow onedone"><button class="btn primary big" data-act="gym-finish">All done. Finish the workout</button></div>' : '') +
+      '<div class="onenav"><button class="btn ghost" data-act="gym-go" data-i="' + (i - 1) + '"' + (i ? '' : ' disabled') + ' aria-label="Previous exercise">‹</button>' +
+      (after >= 0 && !all ? '<button class="upnext" data-act="gym-go" data-i="' + after + '">' + MV.thumb(pic(lv.ex[after].k)) + '<span><small>' + (e.ss && after === i + 1 ? 'Then straight to' : 'Up next') + '</small><b>' + esc(name(lv.ex[after].k)) + '</b></span></button>' : '<span class="sp"></span>') +
+      '<button class="btn ghost" data-act="gym-go" data-i="' + (i + 1) + '"' + (i < lv.ex.length - 1 ? '' : ' disabled') + ' aria-label="Next exercise">›</button></div></div>';
+  }
+  /* Every working set reached the top of the range last time? Then it is time for a little more. */
+  function goUp(e, l, prev) {
+    if (!prev || !e.tg) return '';
+    var sc = scheme(e.tg, l), top = sc.hi || sc.r, w = prev.s.filter(working); if (!top || l.type === 't' || l.area || w.length < sc.n || !w.every(function (s) { return (s.r || 0) >= top; })) return '';
+    return l.type === 'w' && w[0].w ? 'You hit ' + top + ' on every set last time. Try a little heavier today.' : 'You hit ' + top + ' on every set last time. Try the harder version, or add a little weight.';
+  }
+
   /* ---- drawing it ---- */
   var TYPE = { w: 'W', d: 'D', f: 'F' }, TYPES = [['', 'Normal set'], ['w', 'Warm-up (not counted)'], ['d', 'Drop set'], ['f', 'To failure']];
   function liveTotals() { var x = liveEx(), n = sum(lv.ex.map(function (e) { return e.s.length; })), done = sum(lv.ex.map(function (e) { return e.s.filter(function (s) { return s.d; }).length; })); return { vol: sum(x.map(function (e) { return e.vol; })), done: done, n: n }; }
   function totals() { var t = liveTotals(); Array.prototype.forEach.call(document.querySelectorAll('[data-gvol]'), function (el) { el.textContent = num(t.vol); }); }
-  function exCard(e, i) {
+  function exCard(e, i, big) {
     var l = lift(e.k), c = cols(l), prev = lastTime(e.k, lv.date), n = 0, run = lv.sw && lv.sw.i === i, timed = l.type === 't', nm = name(e.k), all = e.s.length && e.s.every(function (s) { return s.d; });
-    return '<div class="lex' + (all ? ' complete' : '') + (e.ss ? ' ss' : '') + '"><header><a href="#/gym/x/' + esc(e.k) + '">' + esc(nm) + '</a>' + O.dots('liveex', i, nm, true) + '</header>' +
-      '<p class="sub">' + [l.m.length ? muscleNames(l.m) : '', prev ? 'Last time: ' + setText(l, prev.best.set || prev.s[0]) : 'First time', e.ss ? 'Superset with the next one' : ''].filter(Boolean).join(' · ') + '</p>' + (e.note ? '<p class="lnote">' + esc(e.note) + '</p>' : '') +
+    var sides = /one each side/.test(e.tg || ''), up = goUp(e, l, prev);
+    return '<div class="lex' + (all ? ' complete' : '') + (e.ss ? ' ss' : '') + '"><header>' + (big === true ? '' : '<a class="lpic" href="#/gym/x/' + esc(e.k) + '" tabindex="-1">' + MV.thumb(pic(e.k)) + '</a>') + '<a href="#/gym/x/' + esc(e.k) + '">' + esc(nm) + '</a>' + O.dots('liveex', i, nm, true) + '</header>' + (e.tg ? '<p class="ltg">' + esc(e.tg) + (big === true && l.tip ? ' <span>' + esc(l.tip) + '</span>' : '') + '</p>' : '') +
+      '<p class="sub">' + [what(l), l.area ? '' : prev ? 'Last time: ' + setText(l, prev.best.set || prev.s[0]) : 'First time', e.ss ? 'No rest before the next one' : ''].filter(Boolean).join(' · ') + '</p>' + (up ? '<p class="goup">' + U().icon('peak') + ' ' + up + '</p>' : '') + (e.note ? '<p class="lnote">' + esc(e.note) + '</p>' : '') +
       '<div class="sets c' + c.length + (timed ? ' timed' : '') + '"><div class="srow head"><span>Set</span><span>Last time</span>' + c.map(function (x) { return '<span>' + (x === 'w' && l.type === 'b' ? '+kg' : HEAD[x]) + '</span>'; }).join('') + (timed ? '<span></span>' : '') + '<span>Done</span></div>' +
       e.s.map(function (s, j) {
-        var g = ghost(e, j), p = prev && (prev.s[j] || null), lab = TYPE[s.y] || ++n, id = i + '|' + j, go = run && lv.sw.j === j;
+        var g = ghost(e, j), p = prev && (prev.s[j] || null), lab = TYPE[s.y] || (sides ? ++n % 2 ? 'L' : 'R' : ++n), id = i + '|' + j, go = run && lv.sw.j === j;
         return '<div class="srow' + (s.d ? ' done' : '') + (s.y === 'w' ? ' warm' : '') + '"><button class="sno" data-act="opt" data-kind="liveset" data-id="' + id + '" aria-label="Set ' + (j + 1) + ' options">' + lab + '</button>' +
           (p ? '<button class="sprev" data-act="gym-prev" data-i="' + i + '" data-j="' + j + '" aria-label="Use last time: ' + esc(setText(l, p)) + '">' + esc(setText(l, p)) + '</button>' : '<span class="sprev">–</span>') +
           c.map(function (x) {
@@ -338,15 +413,16 @@
             return '<input ' + 'type="text" inputmode="' + (x === 'r' ? 'numeric' : 'decimal') + '"' + ' data-gs="' + id + '|' + x + '" data-key="gs-' + id + x + '" value="' + (v ? t ? clock(v) : v : '') + '" placeholder="' + (gh ? t ? clock(gh) : gh : t ? '0:00' : x === 'w' && l.type === 'b' ? '0' : '–') + '" aria-label="' + esc(nm) + ', set ' + (j + 1) + ', ' + { w: 'kilograms', r: 'reps', t: 'time', m: 'kilometres' }[x] + '" autocomplete="off">';
           }).join('') + (timed ? '<button class="ssw' + (go ? ' on' : '') + '" data-act="gym-sw" data-i="' + i + '" data-j="' + j + '" data-key="sw-' + id + '" aria-label="' + (go ? 'Stop the stopwatch' : 'Start the stopwatch') + '">' + U().icon(go ? 'stop' : 'play') + '</button>' : '') +
           '<button class="stick" role="checkbox" aria-checked="' + !!s.d + '" data-act="gym-tick" data-i="' + i + '" data-j="' + j + '" data-key="gt-' + id + '" aria-label="Set ' + (j + 1) + ' done">' + (s.p ? U().icon('star') : U().icon('check')) + '</button></div>';
-      }).join('') + '</div><button class="addlink" data-act="gym-addset" data-i="' + i + '">+ Add a set</button></div>';
+      }).join('') + '</div><button class="addlink" data-act="gym-addset" data-i="' + i + '">+ Add a set</button>' + howTo(e.k, false) + '</div>';
   }
   function livePanel() {
     var t = liveTotals(), ui = U();
     if (lv.end) return review();
-    return '<section class="live" id="live"><div class="livehead"><div class="lt1"><h2>' + esc(lv.name) + '</h2><p class="sub">' + (lv.edit ? 'Filling in ' + D.fmt(lv.edit) + '. Tick the sets you did.' : 'Numbers in grey are from last time. Tick a set to use them.') + '</p></div>' +
+    return '<section class="live" id="live"><div class="livehead"><div class="lt1"><h2>' + esc(lv.name) + '</h2><p class="sub">' + (lv.edit ? 'Filling in ' + D.fmt(lv.edit) + '. Tick the sets you did.' : 'Grey numbers are a suggestion. Tick a set to use them.') + '</p></div>' +
       '<div class="lstats">' + (lv.edit ? '' : '<div><b data-gel role="timer">' + clock(elapsed()) + '</b><span>Time</span></div>') + '<div><b><span data-gvol>' + num(t.vol) + '</span> <small>kg</small></b><span>Lifted</span></div><div><b>' + t.done + '<small>/' + t.n + '</small></b><span>Sets</span></div>' +
       '<button class="btn primary" data-act="gym-finish" data-key="g-fin">' + (lv.edit ? 'Next' : 'Finish') + '</button></div></div>' +
-      (lv.ex.length ? '<div class="lexs">' + lv.ex.map(exCard).join('') + '</div>' : '<p class="empty">Nothing here yet. Add your first exercise.</p>') +
+      (lv.edit || lv.ex.length < 2 ? '' : '<div class="chips lview">' + [['one', 'One at a time'], ['list', 'Whole list']].map(function (x) { return '<button class="chip' + (view() === x[0] ? ' on' : '') + '" data-act="gym-view" data-v="' + x[0] + '" aria-pressed="' + (view() === x[0]) + '">' + x[1] + '</button>'; }).join('') + '</div>') +
+      (lv.ex.length ? view() === 'one' ? oneView() : '<div class="lexs">' + lv.ex.map(function (e, i) { return (e.part && (!i || lv.ex[i - 1].part !== e.part) && PART[e.part] ? '<p class="grp lpart">' + PART[e.part] + '</p>' : '') + exCard(e, i); }).join('') + '</div>' : '<p class="empty">Nothing here yet. Add your first exercise.</p>') +
       '<div class="btnrow lfoot"><button class="btn" data-act="gym-addex">' + ui.icon('gym') + ' Add exercise</button>' + (lv.edit || lv.rest ? '' : '<button class="btn ghost" data-act="gym-restnow">Start a rest</button>') + '<button class="btn ghost" data-act="gym-discard" data-key="g-dis">' + (arm === 'discard' ? 'Tap again to ' + (lv.edit ? 'leave it as it was' : 'throw it away') : lv.edit ? 'Cancel' : 'Discard') + '</button></div></section>';
   }
   LD.actions['gym-restnow'] = function () { sound(); rest(gym().rest || 90); paint(); };
@@ -354,7 +430,8 @@
   function paint() {
     var el = document.getElementById('live'); if (!el) { U().render(); return; }
     var a = document.activeElement, key = a && a.dataset && a.dataset.key;
-    el.outerHTML = livePanel();
+    var hop = lv.hop && view() === 'one' && el.getBoundingClientRect().top < 0;   /* moved on to another exercise while scrolled past its picture */
+    el.outerHTML = livePanel(); if (hop) toTop();
     var b = key && document.querySelector('#live [data-key="' + key + '"]'); if (b) b.focus({ preventScroll: true });
     if (V.range === 'now') { var m = document.querySelector('[data-card="body"] .bodywrap'); if (m) m.outerHTML = bodyWrap(); }
   }
@@ -402,7 +479,8 @@
         var old = entries(had), by = {};
         old = copy(old); old.forEach(function (e) { by[e.k] = e; });
         log.forEach(function (e) { if (by[e.k]) by[e.k].s = by[e.k].s.concat(e.s); else old.push(e); });
-        w.log = old; w.secs = (had.secs || 0) + me.len; if (had.log) { w.name = title(had); w.plan = had.plan; if (had.at != null) w.at = had.at; } if (had.kind === 'full') w.kind = 'full'; if (had.note) w.note = had.note + (me.note ? '\n' + me.note : '');
+        w.log = old; w.secs = (had.secs || 0) + me.len; var turn = p && p.turn !== false && me.kind === 'full';   /* a program session counts as done whatever it joined, so the program moves on */
+        if (had.log) { if (!turn) { w.name = title(had); w.plan = had.plan; } if (had.at != null) w.at = had.at; } if (had.kind === 'full') w.kind = 'full'; if (had.note) w.note = had.note + (me.note ? '\n' + me.note : '');
       }
       day.workout = w;
       if (me.upd && p) K.plansEdit(function (ps) {
@@ -418,7 +496,7 @@
   };
   function planRow(x, was) {
     var l = lift(x.k), n = x.s.filter(working).length || 1, o = was ? copy(was) : { k: x.k, name: name(x.k), kit: eqName(l).toLowerCase() }, f = x.s.filter(working)[0] || {};
-    delete o.removed; if (!was || scheme(was.sets, l).n !== n) o.sets = was ? String(was.sets).replace(/^\s*\d+/, n) : schemeText(l, n, l.type === 't' ? f.t : f.r); if (x.rest != null) o.rest = x.rest;
+    delete o.removed; if (!was || scheme(was.sets, l).n !== n) o.sets = was ? String(was.sets).replace(/^\s*\d+/, n) : schemeText(l, n, l.type === 't' ? f.t : f.r); if (x.rest != null) o.rest = x.rest; if (x.ss) o.ss = 1; else delete o.ss; if (x.part) o.part = x.part;
     return o;
   }
 
@@ -434,11 +512,11 @@
     if (!lv) return null; var i = +id, e = lv.ex[i], l = e && lift(e.k); if (!e) return null;
     var move = function (how, other) { var a = lv.ex.map(function (_, k) { return String(k); }), o = K.shuffle(a, a, String(i), how, other); lv.ex = o.map(function (k) { return lv.ex[+k]; }); lv.sw = null; i = lv.ex.indexOf(e); keep(); };
     return { title: name(e.k), sub: 'In this workout. ' + (l.tip ? esc(l.tip) : ''), html:
-      K.btns(Btn('Swap for another', function () { picker({ title: 'Swap ' + name(e.k) + ' for', one: true, like: l, have: lv.ex.map(function (x) { return x.k; }), done: function (list) { var left = e.s.filter(function (s) { return s.d; }); if (left.length) { lv.ex.splice(i + 1, 0, entryFor(list[0], Math.max(1, e.s.length - left.length))); e.s = left; } else lv.ex[i] = entryFor(list[0], e.s.length); lv.sw = null; keep(); O.close(true); U().render(); } }); }),
+      K.btns(Btn('Swap for another', function () { picker({ title: 'Swap ' + name(e.k) + ' for', one: true, like: l, have: lv.ex.map(function (x) { return x.k; }), done: function (list) { var left = e.s.filter(function (s) { return s.d; }); if (left.length) { lv.ex.splice(i + 1, 0, entryFor(list[0], Math.max(1, e.s.length - left.length))); e.s = left; } else { var ne = entryFor(list[0], e.s.length), nl = lift(list[0]); if (e.g && nl.type === l.type) { ne.g = e.g; ne.tg = e.tg; } ['part', 'ss', 'rest'].forEach(function (x) { if (e[x] != null) ne[x] = e[x]; }); lv.ex[i] = ne; } lv.sw = null; keep(); O.close(true); U().render(); } }); }),
         Btn('Add a warm-up set', function () { e.s.unshift({ y: 'w' }); keep(); O.close(true); paint(); }), Btn('Tick every set', function () { e.s.forEach(function (s, j) { if (!s.d) tickSet(i, j); }); rest(0); O.close(true); paint(); })) +
       fields(F({ label: 'Note', type: 'text', full: true, blank: true, len: 140, value: e.note, hold: 'Seat height, grip, how it felt', set: redo(function (v) { if (v) e.note = v; else delete e.note; }) }),
         F({ label: 'Rest after a set', type: 'select', value: e.rest == null ? '' : String(e.rest), opts: restOpts, set: redo(function (v) { if (v === '') delete e.rest; else e.rest = +v; }) })) +
-      (i < lv.ex.length - 1 ? F({ label: 'Superset with the next one', type: 'switch', value: !!e.ss, set: redo(function (v) { if (v) e.ss = 1; else delete e.ss; }), note: 'Go straight to the next exercise, with no rest in between.' }) : '') +
+      (i < lv.ex.length - 1 ? F({ label: 'Take turns with the next one', type: 'switch', value: !!e.ss, set: redo(function (v) { if (v) e.ss = 1; else delete e.ss; }), note: 'Go straight to the next exercise, with no rest in between.' }) : '') +
       K.place(lv.ex.map(function (x, k) { return { id: String(k), name: name(x.k) }; }), String(i), 'exercises', move) +
       K.group('More', K.btns(Btn('Everything about this exercise', function () { O.close(true); location.hash = '#/gym/x/' + e.k; }), Btn('Take it out', function () { lv.ex.splice(i, 1); lv.sw = null; keep(); O.close(true); U().render(); }, 'danger'))) };
   };
@@ -453,7 +531,7 @@
       '<select data-gsel="eq" aria-label="Equipment"><option value="">Any equipment</option><option value="mine"' + (V.eq === 'mine' ? ' selected' : '') + '>What I have</option>' + Object.keys(C.equipment).map(function (m) { return '<option value="' + m + '"' + (V.eq === m ? ' selected' : '') + '>' + C.equipment[m] + '</option>'; }).join('') + '</select></div>';
   }
   function fits(l) {
-    var words = V.q.toLowerCase().split(/\s+/).filter(Boolean), text = (l.name + ' ' + muscleNames(l.m) + ' ' + eqName(l)).toLowerCase().replace(/[-’']/g, ' ');
+    var words = V.q.toLowerCase().split(/\s+/).filter(Boolean), text = (l.name + ' ' + muscleNames(l.m) + ' ' + (l.area || '') + ' ' + eqName(l)).toLowerCase().replace(/[-’']/g, ' ');
     return words.every(function (w) { return text.indexOf(w.replace(/[-’']/g, ' ')) >= 0; }) && (!V.mus || l.m.indexOf(V.mus) >= 0 || l.h.indexOf(V.mus) >= 0) && (!V.eq || (V.eq === 'mine' ? haveIt(l) : l.eq === V.eq));
   }
   function filter() {   /* hide rows rather than redraw, so typing is never interrupted */
@@ -468,12 +546,12 @@
   function picker(o) {
     pick = { o: o, sel: [] }; V.q = ''; V.mus = ''; V.eq = '';
     K.open(function () {
-      var used = {}, all = library(), score = function (l) { return o.like ? l.m.filter(function (m) { return o.like.m.indexOf(m) >= 0; }).length * 2 + (haveIt(l) ? 1 : 0) : used[l.id] ? 1 : 0; };
+      var used = {}, all = library(), shares = function (l) { return l.m.filter(function (m) { return o.like.m.indexOf(m) >= 0; }).length * 2 + (o.like.area && l.area && l.area.split(' ')[0] === o.like.area.split(' ')[0] ? 2 : 0); }, score = function (l) { return o.like ? shares(l) && !loads(l).length ? shares(l) + (haveIt(l) ? 1 : 0) : 0 : used[l.id] ? 1 : 0; };
       exOf(hist()).forEach(function (x) { used[x.k] = 1; });
       all = all.filter(function (l) { return o.have.indexOf(l.id) < 0; });
       var top = all.filter(function (l) { return o.like ? score(l) >= 2 : score(l); }).sort(function (a, b) { return score(b) - score(a); }).slice(0, o.like ? 12 : 99);
       var rest = all.filter(function (l) { return top.indexOf(l) < 0; });
-      var row = function (l) { var on = pick.sel.indexOf(l.id) >= 0; return '<button type="button" class="optlink lrow' + (on ? ' on' : '') + '" data-act="gym-pick" data-v="' + esc(l.id) + '" data-lift="' + esc(l.id) + '" aria-pressed="' + on + '"' + (fits(l) ? '' : ' hidden') + '><span>' + esc(l.name) + '<small>' + [muscleNames(l.m), eqName(l)].filter(Boolean).join(' · ') + '</small></span><b>' + (o.one ? '›' : on ? '✓' : '+') + '</b></button>'; };
+      var row = function (l) { var on = pick.sel.indexOf(l.id) >= 0; return '<button type="button" class="optlink lrow' + (on ? ' on' : '') + '" data-act="gym-pick" data-v="' + esc(l.id) + '" data-lift="' + esc(l.id) + '" aria-pressed="' + on + '"' + (fits(l) ? '' : ' hidden') + '>' + MV.thumb(pic(l.id)) + '<span>' + esc(l.name) + '<small>' + [what(l), eqName(l)].filter(Boolean).join(' · ') + loadTag(l) + '</small></span><b>' + (o.one ? '›' : on ? '✓' : '+') + '</b></button>'; };
       return { title: o.title, html: finder('pickq') + '<div data-glist class="plist">' + (top.length ? '<p class="grp">' + (o.like ? 'Works the same muscles' : 'Done before') + '</p>' + top.map(row).join('') + '<p class="grp">Everything else</p>' : '') + rest.map(row).join('') + '<p class="empty none" hidden>No match. You can make your own below.</p></div>' +
         '<div class="pickfoot">' + Btn('Make a new exercise', function () { make(V.q, function (k) { if (o.one) { pick = null; o.done([k]); } else { pick.sel.push(k); K.draw(); } }); }, 'ghost') + (o.one ? '' : '<button type="button" class="btn primary" data-act="gym-picked"' + (pick.sel.length ? '' : ' disabled') + '>Add' + (pick.sel.length ? ' ' + pick.sel.length : '') + '</button>') + '</div>' };
     });
@@ -494,6 +572,7 @@
     if (pick && open && btn && pick.sel.length) return LD.actions['gym-picked']();
     pick = null; shut(d, e);
   };
+  Y.picker = picker;
   function make(text, then) {
     var id = K.newId('l'), nm = (text || '').trim().slice(0, 50);
     S.state.settings.custom.lifts.push({ id: id, name: nm ? nm[0].toUpperCase() + nm.slice(1) : 'New exercise', eq: 'bodyweight', type: 'w', m: [], h: [], tip: '' }); S.save();
@@ -516,7 +595,8 @@
         F({ label: 'Equipment', type: 'select', value: l.eq, opts: Object.keys(C.equipment).map(function (k) { return [k, C.equipment[k]]; }), set: ed('eq') }),
         mine && !used ? F({ label: 'What to log', type: 'select', value: l.type, opts: [['w', 'Weight and reps'], ['b', 'Reps'], ['t', 'Time'], ['c', 'Distance and time']], set: ed('type'), note: 'Fixed once you have logged it.' }) : '',
         F({ label: 'Rest after a set', type: 'select', value: l.rest == null ? '' : String(l.rest), opts: restOpts, set: function (v) { S.edit('lifts', id, { rest: v === '' ? null : +v }); } }),
-        F({ label: 'A cue to remember', type: 'text', full: true, blank: true, len: 140, value: l.tip, set: ed('tip') })) +
+        F({ label: 'A cue to remember', type: 'text', full: true, blank: true, len: 140, value: l.tip, set: ed('tip') }),
+        F({ label: 'Picture', type: 'select', value: l.pic || (MV.has(id) ? id : ''), opts: (MV.has(id) ? [] : [['', 'None']]).concat(C.lifts.filter(function (x) { return MV.has(x.id); }).map(function (x) { return [x.id, x.name]; }).sort(function (a, b) { return a[1] < b[1] ? -1 : 1; })), set: function (v) { S.edit('lifts', id, { pic: v && v !== id ? v : null }); }, note: 'Borrow the picture of another exercise.' })) +
       K.group('Main muscles', chips('m', 'h')) + K.group('Helping muscles (count half)', chips('h', 'm')) +
       K.group('More', K.btns(Btn('See its history', function () { O.close(true); location.hash = '#/gym/x/' + id; }), K.edited('lifts', id), Btn('Delete', function () { K.change('Deleted: ' + name(id), function () { S.remove('lifts', id); }); K.pop(); }, 'danger')) + K.hint('Deleting hides it from the library. Workouts that used it keep it.')) };
   };
@@ -532,14 +612,14 @@
   K.ADD.exercises = addTo;
   K.ADD.plans = function () { var id = K.newId('p'); K.plansEdit(function (ps) { ps.push({ id: id, name: 'New workout', turn: false, exercises: [] }); }); K.start('plans', id); };
   K.KIND.plans = function (id) {
-    var p = K.one(C.workouts.plans, id), today = D.today(), next = p && G.nextPlan(today) === id; if (!p) return null;
-    return { title: p.name, sub: next ? 'Next up.' : p.turn === false ? 'One of your workouts. Start it whenever you like.' : 'It takes turns with your other sessions. This one is not next.', html:
+    var p = K.one(C.workouts.plans, id), today = D.today(), next = p && upNext() === id; if (!p) return null;
+    return { title: p.name, sub: (p.focus ? esc(p.focus) + '. ' : '') + (next ? 'Next up.' : p.turn === false ? 'One of your workouts. Start it whenever you like.' : 'It takes turns with your other sessions. This one is not next.'), html:
       fields(F({ label: 'Name', type: 'text', full: true, len: 50, value: p.name, set: function (v) { K.plansEdit(function (ps) { K.one(ps, id).name = v; }); } })) +
       F({ label: 'Takes turns', type: 'switch', value: p.turn !== false, set: function (v) { K.plansEdit(function (ps) { var q = K.one(ps, id); if (v) delete q.turn; else q.turn = false; }); }, note: 'On: Grove suggests it when its turn comes round. Off: it waits in your list.' }) +
       K.group('Exercises', p.exercises.map(function (e) { return K.link('exercises', id + '|' + e.k, e.name, esc(e.sets || '')); }).join('') + K.btns(Btn('+ Exercise', function () { addTo(id); }))) +
       K.place(C.workouts.plans.map(function (x) { return { id: x.id, name: x.name }; }), id, 'workouts', function (how, other) { K.plansEdit(function (ps) { var by = {}, all = ps.map(function (x) { by[x.id] = x; return x.id; }), o = K.shuffle(all, K.ids(C.workouts.plans), id, how, other); ps.length = 0; o.forEach(function (x) { ps.push(by[x]); }); }); }) +
-      K.group('More', K.btns(Btn('Start it', function () { LD.actions['gym-start']({ id: id }); }, 'primary'), next ? '' : Btn('Do this one next', function () { S.state.settings.planNext = { id: id, from: today }; S.save(); K.refresh(); }),
-        Btn('Make a copy', function () { var nid = K.newId('p'); K.plansEdit(function (ps) { var c = copy(K.one(ps, id)); c.id = nid; c.name += ' (copy)'; c.turn = false; ps.push(c); }); K.go('plans', nid); }),
+      K.group('More', K.btns(Btn('Start it', function () { LD.actions['gym-start']({ id: id }); }, 'primary'), next ? '' : Btn('Do this one next', function () { S.state.settings.planNext = { id: id, from: loggedToday() ? D.add(today, 1) : today }; S.save(); K.refresh(); }),
+        Btn('Make a copy', function () { var nid = K.newId('p'); K.plansEdit(function (ps) { var c = copy(K.one(ps, id)); c.id = nid; c.name += ' (copy)'; c.turn = false; delete c.program; ps.push(c); }); K.go('plans', nid); }),
         S.state.settings.lists.plans ? Btn('All workouts back to the original', function () { K.change('Workouts back to the original', function () { delete S.state.settings.lists.plans; }); O.close(true); }, 'ghost') : '',
         C.workouts.plans.length > 1 ? Btn('Delete', function () { K.change('Deleted: ' + p.name, function () { K.plansEdit(function (ps) { K.one(ps, id).removed = true; }); }); K.pop(); }, 'danger') : '')) };
   };
@@ -550,14 +630,16 @@
     return { title: e.name, sub: 'An exercise in ' + esc(p.name) + '.', html:
       (LD.liftById[k] && !LD.liftById[k].removed ? K.link('lifts', k, 'Muscles, equipment and rest') : '') +
       fields(F({ label: 'Name', type: 'text', full: true, len: 50, value: e.name, set: function (v) { rename(k, v); }, note: 'Renaming keeps its weights and chart.' }),
-        F({ label: 'Sets and reps', type: 'text', blank: true, len: 50, value: e.sets, set: ed('sets'), note: 'Like 3 × 10. The first number is how many sets are laid out for you.' }), F({ label: 'Equipment', type: 'text', blank: true, len: 50, value: e.kit, set: ed('kit') }),
+        F({ label: 'Sets and reps', type: 'text', blank: true, len: 50, value: e.sets, set: ed('sets'), note: 'Like 3 × 10, or 3 × 8 to 12. The first number is how many sets are laid out for you.' }), F({ label: 'Equipment', type: 'text', blank: true, len: 50, value: e.kit, set: ed('kit') }),
+        F({ label: 'Part of the workout', type: 'select', value: e.part || '', opts: [['', 'Not set'], ['warm', PART.warm], ['main', PART.main], ['end', PART.end]], set: function (v) { ed('part')(v || undefined); } }), F({ label: 'Rest after a set', type: 'select', value: e.rest == null ? '' : String(e.rest), opts: restOpts, set: function (v) { ed('rest')(v === '' ? undefined : +v); } }),
         F({ label: 'In which workout', type: 'select', value: pid, opts: C.workouts.plans.filter(function (x) { return x.id === pid || !x.exercises.some(function (y) { return y.k === k; }); }).map(function (x) { return [x.id, x.name]; }), set: function (v) { if (v === pid) return; K.plansEdit(function (ps) { var r = row(ps), a = K.one(ps, pid).exercises, b = K.one(ps, v); a.splice(a.indexOf(r), 1); b.exercises = b.exercises.filter(function (x) { return x.k !== k; }); b.exercises.push(r); }); pid = v; } })) +
+      F({ label: 'Take turns with the next one', type: 'switch', value: !!e.ss, set: function (v) { ed('ss')(v ? 1 : undefined); }, note: 'Go straight to the next exercise and rest after both.' }) +
       K.place(p.exercises.map(function (x) { return { id: x.k, name: x.name }; }), k, 'in this workout', function (how, other) {
         K.plansEdit(function (ps) { var q = K.one(ps, pid), by = {}, all = q.exercises.map(function (x) { by[x.k] = x; return x.k; }), peers = q.exercises.filter(function (x) { return !x.removed; }).map(function (x) { return x.k; }); q.exercises = K.shuffle(all, peers, k, how, other).map(function (x) { return by[x]; }); });
       }) + K.group('More', K.btns(Btn('Swap for another', function () {
         picker({ title: 'Swap ' + e.name + ' for', one: true, like: lift(k), have: p.exercises.map(function (x) { return x.k; }), done: function (list) {
           var nk = list[0], l = lift(nk), was = scheme(e.sets, lift(k));
-          K.change(e.name + ' swapped for ' + name(nk), function () { K.plansEdit(function (ps) { var q = K.one(ps, pid), r = row(ps), i; q.exercises = q.exercises.filter(function (x) { return x.k !== nk; }); i = q.exercises.indexOf(r); r.removed = true; q.exercises.splice(i + 1, 0, { k: nk, name: name(nk), sets: schemeText(l, was.n, l.type === 't' ? was.t || 30 : l.type === 'c' ? 0 : was.r || 10), kit: eqName(l).toLowerCase() }); }); });
+          K.change(e.name + ' swapped for ' + name(nk), function () { K.plansEdit(function (ps) { var q = K.one(ps, pid), r = row(ps), i; q.exercises = q.exercises.filter(function (x) { return x.k !== nk; }); i = q.exercises.indexOf(r); r.removed = true; var nr = { k: nk, name: name(nk), sets: (l.type === 't') === (lift(k).type === 't') && l.type !== 'c' ? e.sets : schemeText(l, was.n, l.type === 't' ? was.t || 30 : l.type === 'c' ? 0 : was.r || 10), kit: eqName(l).toLowerCase() }; ['part', 'ss', 'rest'].forEach(function (f) { if (e[f] != null) nr[f] = e[f]; }); q.exercises.splice(i + 1, 0, nr); }); });
           O.close(true);
         } });
       }), Btn('Take it out', function () { K.change('Taken out: ' + e.name, function () { K.plansEdit(function (ps) { row(ps).removed = true; }); }); K.pop(); }, 'danger'))) };
@@ -682,10 +764,17 @@
   function summary(h) { return h.ex.length ? h.ex.map(function (x) { return x.n + ' × ' + esc(name(x.k)); }).join(', ') : 'No sets noted.'; }
   function facts(h) { return [h.secs ? mins(h.secs) : '', h.vol ? num(h.vol) + ' kg' : '', h.sets ? h.sets + (h.sets === 1 ? ' set' : ' sets') : '', h.prs.length ? h.prs.length + (h.prs.length === 1 ? ' record' : ' records') : ''].filter(Boolean).join(' · '); }
   function startPanel() {
-    var id = G.nextPlan(D.today()), p = K.one(C.workouts.plans, id), done = S.day(D.today()).workout, all = hist(), last = all.filter(function (h) { return h.w.plan === id; }).pop();
-    return '<section class="live start" id="live"><div class="livehead"><div class="lt1"><p class="eyebrow">' + (done ? 'Today’s is logged. Next up' : 'Next up') + '</p><h2 class="withdots"><span>' + esc(p.name) + '</span>' + O.dots('plans', id, p.name, true) + '</h2><p class="sub">' + (p.exercises.length ? p.exercises.map(function (e) { return esc(e.name); }).join(', ') + '.' : 'No exercises in it yet.') + (last ? ' Last done ' + D.fmt(last.d) + (last.secs ? ' in ' + mins(last.secs) : '') + '.' : '') + '</p></div></div>' +
-      '<div class="btnrow"><button class="btn primary big" data-act="gym-start" data-id="' + id + '" data-key="g-start">' + U().icon('play') + ' Start workout</button><button class="btn" data-act="gym-start" data-kind="min">10-minute one</button><button class="btn" data-act="gym-start" data-kind="empty">Empty workout</button><button class="btn ghost" data-act="gym-past">Log an earlier one</button></div>' +
+    var id = upNext(), p = K.one(C.workouts.plans, id), done = S.day(D.today()).workout, all = hist(), last = all.filter(function (h) { return h.w.plan === id; }).pop();
+    return '<section class="live start" id="live"><div class="livehead"><div class="lt1"><p class="eyebrow">' + (done ? 'Today’s is logged. Next up' : 'Next up') + '</p><h2 class="withdots"><span>' + esc(p.name) + '</span>' + O.dots('plans', id, p.name, true) + '</h2><p class="sub">' + (p.focus ? esc(p.focus) + '. ' : p.exercises.length ? '' : 'No exercises in it yet.') + (p.minutes ? 'About ' + p.minutes + ' minutes.' : '') + (last ? ' Last done ' + D.fmt(last.d) + (last.secs ? ' in ' + mins(last.secs) : '') + '.' : '') + '</p></div></div>' +
+      '<div class="btnrow"><button class="btn primary big" data-act="gym-start" data-id="' + id + '" data-key="g-start">' + U().icon('play') + ' Start workout</button><button class="btn" data-act="gym-start" data-kind="min">10-minute one</button><button class="btn" data-act="gym-start" data-kind="empty">Empty workout</button><button class="btn ghost" data-act="gym-past">Log an earlier one</button></div>' + strip(p) +
       '<div class="orstart"><span>Or start</span><div class="chips">' + C.workouts.plans.filter(function (x) { return x.id !== id; }).map(function (x) { return '<button class="chip" data-act="gym-start" data-id="' + x.id + '">' + esc(x.name) + '</button>'; }).join('') + C.readyMade.map(function (x) { return '<button class="chip dim" data-act="gym-start" data-kind="ready" data-id="' + x.id + '">' + esc(x.name) + '</button>'; }).join('') + '</div></div></section>';
+  }
+  /* the exercises of a session as a row of small pictures, in their parts */
+  function strip(p) {
+    var h = '', on = null;
+    p.exercises.forEach(function (e) { if (e.part && e.part !== on) { h += (on === null ? '' : '</div>') + '<p class="grp">' + PART[e.part] + '</p><div class="strip">'; on = e.part; } else if (on === null) { h += '<div class="strip">'; on = ''; }
+      h += '<a href="#/gym/x/' + esc(e.k) + '">' + MV.thumb(pic(e.k)) + '<span><b>' + esc(e.name) + '</b><small>' + esc(e.sets || '') + (e.ss ? ' · with the next' : '') + '</small></span></a>'; });
+    return h ? '<div class="strips">' + h + '</div></div>' : '';
   }
   LD.actions['gym-past'] = function () {
     var on = D.add(D.today(), -1);
@@ -697,18 +786,22 @@
     function go(p) { begin({ name: p ? p.name : 'Workout', plan: p ? p.id : '', ex: p ? fromPlan(p) : [], more: { edit: on, date: on, secs: 1800, fresh: 1 } }); }
   };
   function plansCard() {
-    var next = G.nextPlan(D.today()), all = hist();
-    return '<section class="card span2" data-card="training-plan"><header><h3>' + U().icon('list') + ' My workouts</h3><span class="count">' + C.workouts.plans.length + '</span></header><div class="cards">' + C.workouts.plans.map(function (p) {
-      var last = all.filter(function (h) { return h.w.plan === p.id; }).pop();
-      return '<div class="plan' + (p.id === next ? ' next' : '') + '"><h4>' + esc(p.name) + (p.id === next ? ' <span class="tag">Next up</span>' : '') + O.dots('plans', p.id, p.name) + '</h4><ol>' +
-        p.exercises.map(function (e) { return '<li><b>' + esc(e.name) + '</b> ' + esc(e.sets) + ' <span>' + (e.kit ? '· ' + esc(e.kit) : '') + '</span>' + O.dots('exercises', p.id + '|' + e.k, e.name) + '</li>'; }).join('') + '</ol><div class="btnrow"><button class="btn sm primary" data-act="gym-start" data-id="' + p.id + '">Start</button><span class="hint">' + (last ? 'Last done ' + D.fmt(last.d, short) : 'Not done yet') + '</span></div></div>';
-    }).join('') + '<div class="plan"><h4>' + esc(C.workouts.minimum.name) + O.dots('minimum', 'min', C.workouts.minimum.name) + '</h4><p class="ptext">' + esc(C.workouts.minimum.text) + '</p><div class="btnrow"><button class="btn sm primary" data-act="gym-start" data-kind="min">Start</button></div></div></div>' +
+    var next = upNext(), all = hist(), P = C.program, turn = C.workouts.plans.filter(function (p) { return p.turn !== false; }), off = C.workouts.plans.filter(function (p) { return p.turn === false; });
+    var row = function (p, n) {
+      var last = all.filter(function (h) { return h.w.plan === p.id; }).pop(), hard = {}; p.exercises.forEach(function (e) { loads(lift(e.k)).forEach(function (m) { hard[m] = 1; }); });
+      return '<div class="plan' + (p.id === next ? ' next' : '') + '"><details><summary><span class="pn">' + (n == null ? '' : n + 1) + '</span><span class="pt1"><b>' + esc(p.name) + '</b>' + (p.id === next ? ' <span class="tag">Next up</span>' : '') + '<small>' + [p.focus ? esc(p.focus) : p.exercises.length + ' exercises', last ? 'last done ' + D.fmt(last.d, short) : ''].filter(Boolean).join(' · ') + (Object.keys(hard).length ? ' <em class="easytag">loads ' + Object.keys(hard).map(function (m) { return C.muscles[m].toLowerCase(); }).join(', ') + '</em>' : '') + '</small></span></summary><ol>' +
+        p.exercises.map(function (e) { return '<li><b>' + esc(e.name) + '</b> ' + esc(e.sets) + ' <span>' + (e.kit ? '· ' + esc(e.kit) : '') + '</span>' + O.dots('exercises', p.id + '|' + e.k, e.name) + '</li>'; }).join('') + '</ol></details><button class="btn sm' + (p.id === next ? ' primary' : '') + '" data-act="gym-start" data-id="' + p.id + '">Start</button>' + O.dots('plans', p.id, p.name, true) + '</div>';
+    };
+    return '<section class="card span2" data-card="training-plan"><header><h3>' + U().icon('list') + ' My workouts</h3><span class="count">' + C.workouts.plans.length + '</span></header>' +
+      (turn.some(function (p) { return p.program; }) ? '<p class="sub">' + esc(P.blurb) + '</p><details class="how about"><summary>About the ' + esc(P.name) + ' program</summary><dl>' + P.about.map(function (x) { return '<dt>' + esc(x[0]) + '</dt><dd>' + esc(x[1]) + '</dd>'; }).join('') + '</dl></details>' : '') +
+      '<div class="plans">' + (turn.length ? '<p class="grp">These take turns</p>' : '') + turn.map(row).join('') + '<p class="grp">Whenever you like</p>' +
+      '<div class="plan"><details><summary><span class="pn"></span><span class="pt1"><b>' + esc(C.workouts.minimum.name) + '</b><small>For the days when that is all there is. It counts.</small></span></summary><p class="ptext">' + esc(C.workouts.minimum.text) + '</p></details><button class="btn sm" data-act="gym-start" data-kind="min">Start</button>' + O.dots('minimum', 'min', C.workouts.minimum.name, true) + '</div>' + off.map(function (p) { return row(p); }).join('') + '</div>' +
       '<button class="addlink" data-act="opt-add" data-kind="plans">+ Make a workout</button></section>';
   }
   function readyCard() {
     return '<section class="card span2" data-card="ready-made"><header><h3>' + U().icon('book') + ' Ready-made workouts</h3></header><p class="sub">Start one now, or copy it to your own and change anything.</p><div class="rgrid">' + C.readyMade.map(function (r) {
       var b = parts(r.ex.map(function (x) { return { n: x[1], l: lift(x[0]) }; })), top = C.bodyParts.filter(function (_, i) { return b[i] >= 3; }).map(function (p) { return p.name; });
-      return '<div class="ready"><b>' + esc(r.name) + '</b><small>' + esc(r.blurb) + '</small><p>' + r.ex.map(function (x) { return esc(name(x[0])); }).join(', ') + '</p><small class="tagline">' + top.join(' · ') + '</small><div class="btnrow"><button class="btn sm primary" data-act="gym-start" data-kind="ready" data-id="' + r.id + '">Start</button><button class="btn sm ghost" data-act="gym-copy" data-id="' + r.id + '">Copy to mine</button></div></div>';
+      return '<div class="ready"><b>' + esc(r.name) + '</b><small>' + esc(r.blurb) + '</small><p>' + r.ex.map(function (x) { return esc(name(x[0])); }).join(', ') + '</p><small class="tagline">' + top.join(' · ') + r.ex.reduce(function (a, x) { return a || loadTag(lift(x[0])); }, '') + '</small><div class="btnrow"><button class="btn sm primary" data-act="gym-start" data-kind="ready" data-id="' + r.id + '">Start</button><button class="btn sm ghost" data-act="gym-copy" data-id="' + r.id + '">Copy to mine</button></div></div>';
     }).join('') + '</div></section>';
   }
   LD.actions['gym-copy'] = function (d) {
@@ -731,7 +824,7 @@
     var by = {}; exOf(hist()).forEach(function (x) { by[x.k] = (by[x.k] || 0) + 1; });
     return sub('gym/exercises') + '<section class="card lib" data-card="library"><div class="libhead"><h2 class="section-title" style="margin:0">Exercises</h2><button class="btn sm" data-act="opt-add" data-kind="lifts">+ New exercise</button></div>' + finder('libq') + '<div data-glist class="llist">' + library().map(function (l) {
       var b = hist().bests[l.id];
-      return '<div class="lrow" data-lift="' + esc(l.id) + '"' + (fits(l) ? '' : ' hidden') + '><a href="#/gym/x/' + esc(l.id) + '"><span>' + esc(name(l.id)) + '<small>' + [muscleNames(l.m), eqName(l)].filter(Boolean).join(' · ') + '</small></span>' + (b ? '<em>' + (b.w ? r1(b.w) + ' kg' : b.r ? b.r + ' reps' : b.t ? clock(b.t) : b.m ? b.m + ' km' : '') + '<small>' + by[l.id] + (by[l.id] === 1 ? ' time' : ' times') + '</small></em>' : '') + '</a>' + O.dots('lifts', l.id, name(l.id)) + '</div>';
+      return '<div class="lrow" data-lift="' + esc(l.id) + '"' + (fits(l) ? '' : ' hidden') + '><a href="#/gym/x/' + esc(l.id) + '">' + MV.thumb(pic(l.id)) + '<span>' + esc(name(l.id)) + '<small>' + [what(l), eqName(l)].filter(Boolean).join(' · ') + loadTag(l) + '</small></span>' + (b ? '<em>' + (b.w ? r1(b.w) + ' kg' : b.r ? b.r + ' reps' : b.t ? clock(b.t) : b.m ? b.m + ' km' : '') + '<small>' + by[l.id] + (by[l.id] === 1 ? ' time' : ' times') + '</small></em>' : '') + '</a>' + O.dots('lifts', l.id, name(l.id)) + '</div>';
     }).join('') + '<p class="empty none" hidden>No match. Try fewer words, or make a new exercise.</p></div></section>';
   };
   LD.pages['gym/history'] = function () {
@@ -758,8 +851,8 @@
     var kg = function (v) { return num(v) === String(v) || v % 1 === 0 ? num(v) + ' kg' : v + ' kg'; }, cnt = function (w) { return function (v) { return num(v) + w; }; };
     var tiles = b ? '<div class="tiles">' + (b.w ? ui.tile('Heaviest', r1(b.w) + ' <small>kg</small>', b.set && b.set.r ? 'for ' + b.set.r + ' reps' : '') : '') + (b.one ? ui.tile('One-rep estimate', r1(b.one) + ' <small>kg</small>', 'worked out from your sets') : '') + (b.r ? ui.tile('Most reps', String(b.r), 'in one set') : '') + (b.t && l.type !== 'w' ? ui.tile('Longest', l.type === 'c' ? mins(b.t) : clock(b.t)) : '') + (b.m ? ui.tile('Furthest', b.m + ' <small>km</small>') : '') +
       ui.tile('Done', pts.length + ' <small>' + (pts.length === 1 ? 'time' : 'times') + '</small>', 'Last on ' + D.fmt(pts[pts.length - 1].d, short)) + '</div>' : '';
-    return sub('gym/exercises') + '<section class="exhero"><div><p class="eyebrow">' + esc(eqName(l) || 'Exercise') + '</p><h1 class="withdots"><span>' + esc(name(k)) + '</span>' + (LD.liftById[k] && !LD.liftById[k].removed ? O.dots('lifts', k, name(k), true) : '') + '</h1>' + (l.tip ? '<p class="blurb">' + esc(l.tip) + '</p>' : '') +
-      '<dl class="mlist">' + (l.m.length ? '<div><dt><i style="background:' + B.ramp[4] + '"></i>Main</dt><dd>' + muscleNames(l.m) + '</dd></div>' : '') + (l.h.length ? '<div><dt><i style="background:' + B.ramp[2] + '"></i>Helping</dt><dd>' + muscleNames(l.h) + '</dd></div>' : '') + '</dl>' +
+    return sub('gym/exercises') + '<section class="exhero' + (MV.has(pic(k)) ? ' haspic' : '') + '">' + (MV.has(pic(k)) ? '<div class="onepic">' + MV.svg(pic(k), { live: true }) + '</div>' : '') + '<div><p class="eyebrow">' + esc(eqName(l) || 'Exercise') + '</p><h1 class="withdots"><span>' + esc(name(k)) + '</span>' + (LD.liftById[k] && !LD.liftById[k].removed ? O.dots('lifts', k, name(k), true) : '') + '</h1>' + (l.tip ? '<p class="blurb">' + esc(l.tip) + '</p>' : '') + (loads(l).length ? '<p class="hint">This one loads your ' + loads(l).map(function (m) { return C.muscles[m].toLowerCase(); }).join(' and ') + ', which you are going easy on.</p>' : '') +
+      '<dl class="mlist">' + (l.m.length ? '<div><dt><i style="background:' + B.ramp[4] + '"></i>Main</dt><dd>' + muscleNames(l.m) + '</dd></div>' : '') + (l.h.length ? '<div><dt><i style="background:' + B.ramp[2] + '"></i>Helping</dt><dd>' + muscleNames(l.h) + '</dd></div>' : '') + (l.area ? '<div><dt>Loosens</dt><dd>' + esc(l.area) + '</dd></div>' : '') + '</dl>' + howTo(k, !!C.how[pic(k)]) +
       (lv && !lv.edit && !lv.ex.some(function (e) { return e.k === k; }) ? '<button class="btn primary" data-act="gym-addthis" data-id="' + esc(k) + '">Add to this workout</button>' : '') + '</div><div class="exbody">' + B.svg('front', { fill: fill }) + B.svg('back', { fill: fill }) + '</div></section>' + tiles + '<div class="cards">' +
       (pts.length ? line('x-weight', 'peak', 'Heaviest set', 'The most weight in a set, each time.', function (p) { return p.x.best.w; }, kg) + line('x-one', 'star', 'One-rep estimate', 'The weight you could probably lift once, judged from sets of 12 or fewer.', function (p) { return p.x.best.one; }, kg) +
         line('x-volume', 'gym', 'Total weight', 'Weight × reps, added up for each workout.', function (p) { return p.x.vol; }, kg) + line('x-reps', 'chart', 'Total reps', 'All your reps in each workout.', function (p) { return sum(p.x.s.filter(working).map(function (s) { return s.r || 0; })); }, cnt(' reps')) +
@@ -772,7 +865,7 @@
   /* ================= on other pages ================= */
   Y.startRow = function () {
     if (lv && !lv.edit) return '<div class="btnrow"><a class="btn primary" href="#/gym">' + U().icon('gym') + ' Back to your workout</a></div>';
-    var id = G.nextPlan(D.today()), p = K.one(C.workouts.plans, id);
+    var id = upNext(), p = K.one(C.workouts.plans, id);
     return '<div class="btnrow"><button class="btn primary" data-act="gym-start" data-id="' + id + '" data-key="wo-start">' + U().icon('play') + ' Start ' + esc(p.name) + '</button></div>';
   };
   Y.doneLine = function (date) {
@@ -788,23 +881,25 @@
     var p = K.one(C.workouts.plans, G.nextPlan(date));
     return '<section class="card" data-card="workouts"><header><h3><a class="hlink" href="#/gym">' + U().icon('gym') + ' Workouts<span class="chev">›</span></a></h3></header>' +
       '<div class="homegym"><div><div class="worow"><span class="pips">' + pips + '</span></div><p class="hg1">' + n + ' of ' + s.workoutsPerWeek + ' this week</p>' +
-      '<p class="sub">' + (running ? 'You have one running now.' : w && w.log ? 'Done for ' + (isToday ? 'today' : 'this day') + '. Nice work.' : p.exercises.length ? (isToday ? 'Next up: ' : '') + p.exercises.slice(0, 5).map(function (e) { return esc(e.name); }).join(', ') + '.' : 'Next up: ' + esc(p.name) + '.') + '</p></div>' +
+      '<p class="sub">' + (running ? 'You have one running now.' : w && w.log ? 'Done for ' + (isToday ? 'today' : 'this day') + '. Nice work.' : p.focus ? 'Next up: <b>' + esc(p.name) + '</b>. ' + esc(p.focus) + (p.minutes ? ', about ' + p.minutes + ' minutes.' : '.') : p.exercises.length ? (isToday ? 'Next up: ' : '') + p.exercises.slice(0, 5).map(function (e) { return esc(e.name); }).join(', ') + '.' : 'Next up: ' + esc(p.name) + '.') + '</p></div>' +
       '<a class="exbody" href="#/gym" aria-label="Muscles worked in the last 7 days">' + B.svg('front', { fill: fill }) + B.svg('back', { fill: fill }) + '</a></div>' +
       (w && w.log ? (running ? Y.startRow() : '') + Y.doneLine(date) : (isToday ? Y.startRow() : '') + '<div class="btnrow">' + one('full', 'Full session logged', 'Log a full one') + one('min', '10 minutes logged', 'Log 10 minutes') + '</div>' +
         '<p class="hint">' + (kind ? 'Tap again to undo.' : 'Already done one? Log it with one tap. A short one still counts.') + '</p>') + '</section>';
   };
   Y.moveCard = function () {
-
     var x = exOf(since(7)), mus = muscles(x), fill = function (m) { return B.ramp[lvl(mus[m] || 0, '7')]; }, done = S.day(D.today()).workout;
     return '<section class="card span2" data-card="session"><header><h3><a class="hlink" href="#/gym">' + U().icon('gym') + ' Workouts<span class="chev">›</span></a></h3></header><div class="mvgym"><div><p class="sub">Sets, weights, timers, muscles and graphs have their own page.</p>' + (done && done.log ? Y.doneLine(D.today()) : Y.startRow()) + '<div class="btnrow"><a class="btn ghost" href="#/gym">Open Workouts</a></div></div><div class="exbody" role="img" aria-label="Muscles worked in the last 7 days">' + B.svg('front', { fill: fill }) + B.svg('back', { fill: fill }) + '</div></div></section>';
   };
   Y.settingsCard = function () {
-    var g = gym(), sw = function (k, label, note) { return '<label class="sw"><span class="nm">' + label + (note ? '<small>' + note + '</small>' : '') + '</span><input type="checkbox" data-gset="' + k + '"' + (g[k] ? ' checked' : '') + ' data-key="gset-' + k + '"></label>'; };
+    var g = gym(), sw = function (k, label, note) { return '<label class="sw"><span class="nm">' + label + (note ? '<small>' + note + '</small>' : '') + '</span><input type="checkbox" data-gset="' + k + '"' + ((k === 'one' ? g.view !== 'list' : g[k]) ? ' checked' : '') + ' data-key="gset-' + k + '"></label>'; };
     return '<section class="card" id="gymset"><header><h3>' + U().icon('gym') + ' Workouts</h3></header><div class="fields"><div class="fld"><label for="gset-rest">Usual rest</label><select id="gset-rest" data-gset="rest" data-key="gset-rest">' + restOpts.slice(1).map(function (o) { return '<option value="' + o[0] + '"' + (+o[0] === g.rest ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></div></div>' +
-      sw('auto', 'Start the rest timer by itself', 'When you tick a set.') + sw('sound', 'Chime when rest is over', 'A phone stays quiet while it is locked or on silent.') + sw('awake', 'Keep the screen on during a workout', 'On phones that allow it.') +
-      '<p class="grp">Equipment I have</p><div class="chips wrap">' + Object.keys(C.equipment).filter(function (k) { return k !== 'bodyweight'; }).map(function (k) { var on = g.have.indexOf(k) >= 0; return '<button class="chip' + (on ? ' on' : '') + '" data-act="gym-have" data-v="' + k + '" aria-pressed="' + on + '">' + C.equipment[k] + '</button>'; }).join('') + '</div><p class="hint">Used for “What I have” and for swap suggestions.</p></section>';
+      sw('one', 'Show one exercise at a time', 'A big picture and one set to think about. Off shows the whole list.') + sw('auto', 'Start the rest timer by itself', 'When you tick a set.') + sw('sound', 'Chime when rest is over', 'A phone stays quiet while it is locked or on silent.') + sw('awake', 'Keep the screen on during a workout', 'On phones that allow it.') +
+      '<p class="grp">Equipment I have</p><div class="chips wrap">' + Object.keys(C.equipment).filter(function (k) { return k !== 'bodyweight'; }).map(function (k) { var on = g.have.indexOf(k) >= 0; return '<button class="chip' + (on ? ' on' : '') + '" data-act="gym-have" data-v="' + k + '" aria-pressed="' + on + '">' + C.equipment[k] + '</button>'; }).join('') + '</div><p class="hint">Used for “What I have” and for swap suggestions.</p>' +
+      '<p class="grp">Go easy on</p><div class="chips wrap">' + Object.keys(C.muscles).map(function (k) { var on = (g.easy || []).indexOf(k) >= 0; return '<button class="chip' + (on ? ' on' : '') + '" data-act="gym-easy" data-v="' + k + '" aria-pressed="' + on + '">' + C.muscles[k] + '</button>'; }).join('') + '</div><p class="hint">Exercises that load these get a small note and are left out of swap suggestions. Nothing is blocked.</p></section>';
   };
   LD.actions['gym-have'] = function (d) { var h = gym().have, i = h.indexOf(d.v); gym().have = i < 0 ? h.concat([d.v]) : h.filter(function (x) { return x !== d.v; }); S.save(); U().render(); };
+  LD.actions['gym-easy'] = function (d) { var h = gym().easy || [], i = h.indexOf(d.v); gym().easy = i < 0 ? h.concat([d.v]) : h.filter(function (x) { return x !== d.v; }); S.save(); U().render(); };
+  Y.kit = { sound: sound, chime: chime, howTo: howTo, card: card, hist: hist };
   var earlier2 = LD.onChange;
-  LD.onChange = function (el, d) { if (!d.gset) return earlier2(el, d); gym()[d.gset] = el.type === 'checkbox' ? el.checked : +el.value; S.save(); U().render(); return true; };
+  LD.onChange = function (el, d) { if (!d.gset) return earlier2(el, d); if (d.gset === 'one') gym().view = el.checked ? 'one' : 'list'; else gym()[d.gset] = el.type === 'checkbox' ? el.checked : +el.value; S.save(); U().render(); return true; };
 })();

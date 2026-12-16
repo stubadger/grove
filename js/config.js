@@ -14,7 +14,7 @@ window.LD = window.LD || {};
 LD.config = {
   appName: 'Grove',
   /* Shown at the bottom of Settings so it is easy to tell which version a device is running. Change it with every publish. */
-  version: '17 December 2026, b',
+  version: '17 December 2026, c',
   /* Where the published copy lives. Used for the link inside phone reminders. */
   siteUrl: 'https://stubadger.github.io/grove/',
 
@@ -256,7 +256,7 @@ LD.config = {
   /* ---------------- Weekly quests ----------------
      Two are chosen each Monday: the one with most room to grow and one that is going well.
      {n} is the target, which adapts: one more than last week, between min and max.
-     kind: habit (ref = habit id, counts days ticked) | workouts | stepgoal (days the goal was reached)
+     kind: habit (ref = habit id, counts days ticked) | workouts | breaks (movement breaks) | stepgoal (days the goal was reached)
            | chore (ref = chore id, counts completions) | chores (all completions) | group (ref = group id, days the whole card was ticked)
      fixed: use this Settings value as the target instead. */
   questXP: 60,
@@ -264,6 +264,7 @@ LD.config = {
     { id: 'workouts', area: 'move',   kind: 'workouts', text: '{n} workouts', fixed: 'workoutsPerWeek' },
     { id: 'bed',      area: 'sleep',  kind: 'habit', ref: 'bed',      text: 'In bed on time on {n} nights', min: 3, max: 7 },
     { id: 'stepgoal', area: 'move',   kind: 'stepgoal',               text: 'Reach your step goal on {n} days', min: 2, max: 6 },
+    { id: 'breaks',   area: 'move',   kind: 'breaks',                 text: 'Take {n} movement breaks', min: 4, max: 14 },
     { id: 'homemade', area: 'food',   kind: 'habit', ref: 'homemade', text: 'Home-made meals on {n} days', min: 3, max: 7 },
     { id: 'light',    area: 'sleep',  kind: 'habit', ref: 'light',    text: 'Morning daylight on {n} days', min: 3, max: 7 },
     { id: 'mealprep', area: 'food',   kind: 'chore', ref: 'mealprep', text: 'Batch cook {n} times', min: 1, max: 2 },

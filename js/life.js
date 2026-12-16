@@ -111,7 +111,7 @@
   };
   /* the same set for a section's page */
   L.areaTasks = function (a) {
-    var what = { move: 'Each habit, workout and step goal you reach counts as one.', upkeep: 'Each habit and chore counts as one.', food: 'Each habit and chore counts as one.', study: 'Each habit and harvested focus session counts as one.' }[a.id];
+    var what = { move: 'Each habit, workout, movement break and step goal you reach counts as one.', upkeep: 'Each habit and chore counts as one.', food: 'Each habit and chore counts as one.', study: 'Each habit and harvested focus session counts as one.' }[a.id];
     return L.taskCharts({ word: a.kind === 'tasks' ? '' : a.name.toLowerCase(), color: a.color, what: what, count: function (d) { return G.tasks(a.id, d); } });
   };
   /* tasks over the last n days next to the n days before. up is null until the earlier stretch has something in it. */
