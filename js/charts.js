@@ -14,6 +14,18 @@
 
   CH.ramp = ['#203528', '#2f5a36', '#4a8243', '#76ad4d', '#b5d56a'];
 
+  /* the five steps of a 1 to 5 answer: a different colour each. Passed the colour-blind check on the card surface; position carries the order too */
+  CH.levels = ['#ad4c9f', '#3f86d8', '#1fa08f', '#86bf4a', '#f0d04e'];
+
+  /* an axis for counting things: whole numbers only. Returns { max, n } for max and tickN. */
+  CH.countAxis = function (v) {
+    v = Math.max(1, Math.ceil(v));
+    if (v <= 5) return { max: v, n: v };
+    var raw = v / 4, p = Math.pow(10, Math.floor(Math.log10(raw))), st = [1, 2, 2.5, 5, 10].map(function (k) { return k * p; }).filter(function (k) { return k >= raw && k % 1 === 0; })[0] || Math.ceil(raw);
+    var n = Math.ceil(v / st);
+    return { max: st * n, n: n };
+  };
+
   function niceMax(v) {
     if (v <= 0) return 4;
     var p = Math.pow(10, Math.floor(Math.log10(v))), m = v / p;
@@ -110,7 +122,7 @@
     var max = o.max || niceMax(dm * 1.1 || 1), y0 = m.t + ph, fmt = o.fmt || num;
     var X = function (i) { return m.l + (n === 1 ? pw / 2 : pw * i / (n - 1)); };
     var Y = function (v) { return y0 - (v / max) * ph; };
-    var s = open(w, h, o.name) + yAxis(m, pw, ph, max, 4, o.axisFmt || axisFmt(max));
+    var s = open(w, h, o.name) + yAxis(m, pw, ph, max, o.tickN || 4, o.axisFmt || axisFmt(max));
     var d = '', area = '', runStart = -1, lastI = -1, i;
     for (i = 0; i <= n; i++) {
       var v = i < n ? o.values[i] : null;
@@ -144,7 +156,7 @@
     return s + '</svg>';
   };
 
-  /* Calendar heatmap, weeks as columns. o: end, weeks, get(date) -> {v: 0..1|null, t: title, r: rows} */
+  /* Calendar heatmap, weeks as columns. o: end, weeks, get(date) -> {v: 0..1|null, t: title, r: rows, c: own colour} */
   CH.heat = function (w, o) {
     var left = 24, top = 18, cell = Math.max(8, Math.min(20, Math.floor((w - left) / o.weeks) - 3)), step = cell + 3;
     var h = top + 7 * step + 2, start = D.add(D.weekStart(o.end), -7 * (o.weeks - 1));
@@ -163,7 +175,7 @@
         if (date > o.end) continue;
         var g = o.get(date), idx = g.v == null ? 0 : g.v <= 0 ? 0 : Math.min(4, 1 + Math.floor(g.v * 4 - 1e-9));
         s += '<rect class="cell" data-tip="' + tip(g.t, g.r) + '" x="' + (left + wk * step) + '" y="' + (top + dw * step) +
-             '" width="' + cell + '" height="' + cell + '" rx="3" fill="' + CH.ramp[idx] + '"/>';
+             '" width="' + cell + '" height="' + cell + '" rx="3" fill="' + (g.c || CH.ramp[idx]) + '"/>';
       }
     }
     return s + '</svg>';
@@ -176,7 +188,7 @@
     var h = top + o.rows.length * rowH + 2, maxCh = Math.floor(labW / 6.3);
     var s = open(w, h, o.name);
     o.dates.forEach(function (d, i) {
-      if ((n - 1 - i) % 7 === 0) s += '<text class="ax" x="' + (labW + i * step + cell / 2) + '" y="10" text-anchor="middle">' + D.fmt(d, { day: 'numeric', month: 'short' }) + '</text>';
+      if ((n - 1 - i) % 7 === 0) s += '<text class="ax" x="' + (i === n - 1 ? labW + i * step + cell : labW + i * step + cell / 2) + '" y="10" text-anchor="' + (i === n - 1 ? 'end' : 'middle') + '">' + D.fmt(d, { day: 'numeric', month: 'short' }) + '</text>';
     });
     o.rows.forEach(function (r, ri) {
       var y = top + ri * rowH, lab = r.label.length > maxCh ? r.label.slice(0, maxCh - 1) + '…' : r.label;
@@ -295,8 +307,10 @@
     return s + xLabels(m, ph, o.labels, function (k) { return m.l + k * band + band / 2; }, pw) + '</svg>';
   };
 
-  /* Radar: one shape over spokes, each spoke running from 0 at the centre to 100% at the rim. o: axes[{name, v (0..1)}], color, name */
+  /* Radar: one shape over spokes, each spoke running from 0 at the centre to 100% at the rim.
+     o: axes[{name, v (0..1)}], color, name. For counts pass max (the rim), fmt(v) and note (words in the tooltip). */
   CH.radar = function (w, o) {
+    var top = o.max || 1, say = o.fmt || function (v) { return Math.round(v * 100) + '%'; };
     var size = Math.min(w, 320), h = size, cx = w / 2, cy = h / 2 + 2, R = size / 2 - 46, n = o.axes.length, i, s = open(w, h, o.name), shape = '';
     var pt = function (k, v) { var a = -Math.PI / 2 + k * 2 * Math.PI / n; return [cx + Math.cos(a) * R * v, cy + Math.sin(a) * R * v]; };
     [0.25, 0.5, 0.75, 1].forEach(function (ring) {
@@ -304,17 +318,17 @@
       for (i = 0; i < n; i++) { var p = pt(i, ring); d += (i ? 'L' : 'M') + f(p[0]) + ' ' + f(p[1]); }
       s += '<path d="' + d + 'Z" fill="none" class="' + (ring === 1 ? 'bl' : 'gl') + '"/>';
     });
-    s += '<text class="ax" x="' + f(cx + 4) + '" y="' + f(cy - R * 0.5 + 3) + '">50%</text><text class="ax" x="' + f(cx + 4) + '" y="' + f(cy - R + 12) + '">100%</text>';
+    s += '<text class="ax" x="' + f(cx + 4) + '" y="' + f(cy - R * 0.5 + 3) + '">' + esc(say(top / 2)) + '</text><text class="ax" x="' + f(cx + 4) + '" y="' + f(cy - R + 12) + '">' + esc(say(top)) + '</text>';
     for (i = 0; i < n; i++) {
-      var e = pt(i, 1), l = pt(i, 1.2), v = Math.max(0, Math.min(1, o.axes[i].v || 0)), q = pt(i, v), cs = Math.cos(-Math.PI / 2 + i * 2 * Math.PI / n);
+      var e = pt(i, 1), l = pt(i, 1.2), v = Math.max(0, Math.min(1, (o.axes[i].v || 0) / top)), q = pt(i, v), cs = Math.cos(-Math.PI / 2 + i * 2 * Math.PI / n);
       s += '<line class="gl" x1="' + f(cx) + '" y1="' + f(cy) + '" x2="' + f(e[0]) + '" y2="' + f(e[1]) + '"/>' +
            '<text class="rowl" x="' + f(l[0]) + '" y="' + f(l[1] + 4) + '" text-anchor="' + (Math.abs(cs) < 0.3 ? 'middle' : cs > 0 ? 'start' : 'end') + '">' + esc(o.axes[i].name) + '</text>';
       shape += (i ? 'L' : 'M') + f(q[0]) + ' ' + f(q[1]);
     }
     s += '<path d="' + shape + 'Z" fill="' + o.color + '" fill-opacity=".2" stroke="' + o.color + '" stroke-width="2" stroke-linejoin="round"/>';
     for (i = 0; i < n; i++) {
-      var d2 = pt(i, Math.max(0, Math.min(1, o.axes[i].v || 0)));
-      s += '<g class="pt" tabindex="0" data-tip="' + tip(o.axes[i].name, [[Math.round((o.axes[i].v || 0) * 100) + '%', 'of its list done', o.color]]) + '"><circle class="hit" cx="' + f(d2[0]) + '" cy="' + f(d2[1]) + '" r="13"/>' +
+      var d2 = pt(i, Math.max(0, Math.min(1, (o.axes[i].v || 0) / top)));
+      s += '<g class="pt" tabindex="0" data-tip="' + tip(o.axes[i].name, [[say(o.axes[i].v || 0), o.note || 'of its list done', o.color]]) + '"><circle class="hit" cx="' + f(d2[0]) + '" cy="' + f(d2[1]) + '" r="13"/>' +
            '<circle class="dot mark" cx="' + f(d2[0]) + '" cy="' + f(d2[1]) + '" r="4.5" fill="' + o.color + '"/></g>';
     }
     return s + '</svg>';
@@ -415,14 +429,15 @@
     return s + xLabels(m, ph, o.labels, X, pw) + '</svg>';
   };
 
-  /* Scale answers (1 to 5) as a column of small squares per day, darker for higher. o: values[], labels[], tips[], color, lo, hi, name */
+  /* Scale answers (1 to 5) as a column of small squares per day, in the colour of the answer. Empty squares keep a hint of their row's colour.
+     o: values[], labels[], tips[], lo, hi, name */
   CH.scale = function (w, o) {
     var n = o.values.length, m = { l: 46, r: 8, t: 8, b: 24 }, pw = w - m.l - m.r, cw = Math.max(3, Math.min(22, pw / n - 2)), step = pw / n, ch = 14, h = m.t + 5 * (ch + 3) + m.b, s = open(w, h, o.name), i, k;
     for (k = 1; k <= 5; k++) s += '<text class="ax" x="' + (m.l - 6) + '" y="' + (m.t + (5 - k) * (ch + 3) + ch - 3) + '" text-anchor="end">' + (k === 5 ? esc(o.hi || '5') : k === 1 ? esc(o.lo || '1') : k) + '</text>';
     for (i = 0; i < n; i++) {
       var v = o.values[i], x = m.l + i * step + (step - cw) / 2;
-      s += '<g class="col" tabindex="0" data-tip="' + tip(o.tips ? o.tips[i] : o.labels[i], [v == null ? ['No entry', o.name] : [v + ' of 5', o.name, o.color]]) + '"><rect class="hit" x="' + f(m.l + i * step) + '" y="0" width="' + f(step) + '" height="' + h + '"/>';
-      for (k = 1; k <= 5; k++) s += '<rect x="' + f(x) + '" y="' + (m.t + (5 - k) * (ch + 3)) + '" width="' + f(cw) + '" height="' + ch + '" rx="2" fill="' + (v != null && k <= v ? o.color : CH.ramp[0]) + '"' + (v != null && k <= v ? ' fill-opacity="' + f(0.35 + 0.13 * v) + '"' : '') + '/>';
+      s += '<g class="col" tabindex="0" data-tip="' + tip(o.tips ? o.tips[i] : o.labels[i], [v == null ? ['No entry', o.name] : [v + ' of 5', o.name, CH.levels[v - 1]]]) + '"><rect class="hit" x="' + f(m.l + i * step) + '" y="0" width="' + f(step) + '" height="' + h + '"/>';
+      for (k = 1; k <= 5; k++) s += '<rect x="' + f(x) + '" y="' + (m.t + (5 - k) * (ch + 3)) + '" width="' + f(cw) + '" height="' + ch + '" rx="2" fill="' + CH.levels[(v != null && k <= v ? v : k) - 1] + '"' + (v != null && k <= v ? '' : ' fill-opacity=".14"') + '/>';
       s += '</g>';
     }
     return s + xLabels(m, 5 * (ch + 3), o.labels, function (j) { return m.l + j * step + step / 2; }, pw) + '</svg>';
