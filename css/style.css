@@ -688,7 +688,7 @@ label.chip input { position: absolute; opacity: 0; width: 1px; height: 1px; }
   .fbig { font-size: 30px; }
   .scl .sv { width: 30px; height: 32px; }
   .trk { flex-wrap: wrap; }
-  .trk .tn { flex-basis: 50%; }
+  .trk .tn { flex-basis: 36%; }
 }
 @media (max-width: 400px) {
   .navin .bankchip .ic { display: none; }
@@ -708,3 +708,87 @@ label.chip input { position: absolute; opacity: 0; width: 1px; height: 1px; }
 @media (max-width: 760px) { .wxline { font-size: 13px; gap: 4px 11px; padding: 6px 10px; } }
 /* numbers written on a line keep a thin edge of the card colour, so the line never runs through them */
 .chart .endl { paint-order: stroke; stroke: #17271d; stroke-width: 4px; stroke-linejoin: round; }
+
+/* ================= options: the small buttons, the panel, arranging cards (js/options.js) ================= */
+.dots { flex: none; display: grid; place-items: center; width: 32px; min-height: 32px; padding: 0; border: 0; border-radius: 9px; background: none; color: var(--text2); opacity: .8; }
+.dots:hover, .dots:focus-visible { opacity: 1; color: var(--text); background: var(--surface2); }
+.dots .ic { width: 18px; height: 18px; stroke-width: 3; color: inherit; }
+body[data-dots="cards"] .dots:not(.keep):not([data-kind="card"]), body[data-dots="off"] .dots:not(.keep) { display: none; }
+.tw { display: flex; align-items: center; gap: 2px; }
+.tw .tick { flex: 1; min-width: 0; }
+.tw .dots { min-height: 44px; margin-right: -6px; }
+.trk { position: relative; padding-right: 40px; }
+.trk .dots { position: absolute; top: 0; bottom: 0; right: 2px; height: 44px; margin: auto 0; }
+.exrow .dots { margin-right: -5px; }
+.card > header .dots { margin: -4px -6px -4px 0; }
+.withdots { display: flex; align-items: center; gap: 6px; }
+.withdots > span { min-width: 0; }
+.note .withdots > span, .meal .withdots > span, .shoprow .nm { flex: 1; }
+.pagebanner .dots { color: var(--text); background: rgba(13, 22, 17, .5); }
+.decw, .ltw { position: relative; display: grid; }
+.decw > .dots, .shopgrid .decor > .dots { position: absolute; top: 3px; right: 3px; }
+.shopgrid .decor { position: relative; }
+.ltw > .dots { position: absolute; top: 5px; right: 5px; }
+.ltw .lt { padding-right: 18px; }
+.shoprow { grid-template-columns: 1fr auto auto auto; }
+.quest .q1 .dots { margin: -6px -6px -6px 0; }
+.plan ol { padding-right: 0; } .plan li { position: relative; padding-right: 34px; min-height: 26px; }
+.plan li .dots { position: absolute; top: -4px; right: -8px; } .plan h4 { position: relative; padding-right: 30px; } .plan h4 .dots { position: absolute; top: -6px; right: -8px; }
+.note b.withdots { display: flex; align-items: flex-start; } .note .dots { margin: -6px 0; }
+.lifetile.shop { margin-top: 0; }
+.wc.wo { margin: 0; padding: 0; }
+.ch1 { align-items: center; } .ch1 b { flex: 1; } .ch1 .dots { margin: -6px -6px -6px -4px; }
+.loglist div { align-items: center; } .loglist b { flex: 1; min-width: 0; } .loglist b small { color: var(--muted); font-weight: 400; } .loglist .dots { margin: -6px 0; }
+.mile b span { flex: 1; } .mile .dots { margin: -6px -6px -6px 0; }
+.trail .stop .dots { margin: 2px auto 0; }
+td .withdots > span { flex: 1; } td .dots { margin: -4px 0; }
+button.chip.edit { border-style: dashed; color: var(--muted); }
+.folded > :not(header) { display: none !important; }
+.folded > header { margin-bottom: 0 !important; }
+.pagefoot { display: flex; align-items: center; justify-content: center; gap: 12px; margin-top: 26px; }
+.pagefoot .btn { display: inline-flex; align-items: center; gap: 7px; color: var(--text2); }
+.pagefoot .ic { width: 16px; height: 16px; }
+
+body.sheeton { overflow: hidden; }
+#sheet { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; padding: 20px; }
+.sheetback { position: absolute; inset: 0; background: rgba(5, 10, 7, .62); }
+.sheet { position: relative; width: 100%; max-width: 540px; max-height: min(86vh, 820px); max-height: min(86dvh, 820px); display: flex; flex-direction: column; border-radius: 18px; border: 1px solid var(--line2); background: var(--grain), var(--surface); box-shadow: 0 24px 70px rgba(0, 0, 0, .6); outline: none; }
+.sheet > header { display: flex; align-items: center; gap: 10px; padding: 13px 16px; border-bottom: 1px solid var(--line); }
+.sheet > header h3 { flex: 1; min-width: 0; font: 600 18px/1.25 var(--serif); overflow-wrap: anywhere; }
+.sheetbody { overflow-y: auto; overscroll-behavior: contain; padding: 12px 16px calc(20px + env(safe-area-inset-bottom)); }
+.sheetbody .hint.first { margin: 0 0 12px; }
+.sheetbody .fields { grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); margin: 6px 0; align-items: start; }
+.sheetbody .fld.full { grid-column: 1 / -1; }
+.sheetbody .fld small { display: block; margin-top: 4px; color: var(--muted); font-size: 12px; }
+.sheetbody .flab { display: block; font-size: 13px; color: var(--text2); margin-bottom: 5px; }
+.sheetbody .grp { margin: 18px 0 6px; }
+.sheetbody .btnrow { margin: 10px 0 0; }
+.sheetbody textarea, .sheetbody input[type=date] { width: 100%; padding: 9px 11px; border-radius: 10px; border: 1px solid var(--line2); background: var(--bg2); color: var(--text); font: inherit; font-size: 16px; resize: vertical; }
+.btn:disabled { opacity: .35; cursor: default; }
+.pickday { width: 36px; height: 36px; border-radius: 9px; border: 1px solid var(--line2); background: var(--bg2); color: var(--muted); font-size: 14px; padding: 0; }
+.pickday.on { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; }
+.picks { display: flex; flex-wrap: wrap; gap: 7px; }
+.pick { width: 36px; height: 36px; border-radius: 10px; border: 1px solid var(--line2); background: var(--bg2); display: grid; place-items: center; padding: 0; color: var(--text2); }
+.pick.on { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--text); }
+.placerow { display: flex; align-items: center; gap: 6px; font-size: 14px; color: var(--text2); }
+.placerow > span { flex: 1; }
+.placerow .btn, .arr .btn { min-width: 38px; padding: 7px 0; text-align: center; }
+.optlink { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 42px; padding: 8px 4px; border: 0; border-bottom: 1px solid var(--line); background: none; text-align: left; font-size: 14px; }
+.optlink span { flex: 1; min-width: 0; } .optlink small { color: var(--muted); } .optlink b { color: var(--muted); font-size: 18px; font-weight: 400; }
+.optlink:hover { background: var(--surface2); }
+.optrows > div { display: flex; align-items: center; justify-content: space-between; padding: 5px 2px; border-bottom: 1px solid var(--line); font-size: 14px; }
+.arr { display: flex; align-items: center; gap: 5px; padding: 6px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+.arr .nm { flex: 1; min-width: 0; } .arr.off .nm { color: var(--muted); }
+.arr input[type=checkbox] { appearance: none; width: 40px; height: 22px; border-radius: 11px; background: var(--surface2); border: 1px solid var(--line2); position: relative; cursor: pointer; flex: none; margin: 0 0 0 4px; }
+.arr input[type=checkbox]::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: var(--muted); }
+.arr input[type=checkbox]:checked { background: var(--accent2); border-color: var(--accent2); }
+.arr input[type=checkbox]:checked::after { left: 20px; background: #fff; }
+.toast.undo { pointer-events: auto; display: flex; align-items: center; gap: 14px; width: max-content; max-width: calc(100vw - 24px); animation: toastin .25s ease-out both; }
+@keyframes toastin { from { opacity: 0; bottom: 70px; } }
+@media (max-width: 760px) {
+  #sheet { padding: 0; place-items: end stretch; }
+  .sheet { max-width: none; max-height: 90vh; max-height: 90dvh; border-radius: 18px 18px 0 0; border-width: 1px 0 0; }
+  .sheetbody .fields { grid-template-columns: 1fr 1fr; }
+  .dots { width: 34px; min-height: 38px; }
+  .tick { gap: 9px; }
+}

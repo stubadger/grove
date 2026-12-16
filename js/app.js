@@ -26,6 +26,7 @@
     sun: 'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM12 2v2M12 20v2M4 12H2M22 12h-2M5 5l1.5 1.5M17.5 17.5L19 19M5 19l1.5-1.5M17.5 6.5L19 5',
     tree: 'M12 3l5 7h-3l4 6H6l4-6H7zM12 16v5',
     list: 'M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01',
+    dots: 'M5 12h.01M12 12h.01M19 12h.01',
     lock: 'M6 11h12v9H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3',
     pencil: 'M4 20l1-4L16.5 4.5a2.1 2.1 0 0 1 3 3L8 19zM14.5 6.5l3 3',
     cloud: 'M7 18a4 4 0 0 1-.6-7.95A5.5 5.5 0 0 1 17 9.5a4.25 4.25 0 0 1 .5 8.5z',
@@ -41,6 +42,7 @@
   function icon(n) { return '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="' + (ICON[n] || '') + '"/></svg>'; }
 
   /* ---------------- small helpers ---------------- */
+  function dots(kind, id, label, keep) { return LD.options.dots(kind, id, label, keep); }   /* the button that opens something's options (js/options.js) */
   function fmtTime(t) { var p = t.split(':').map(Number); return (((p[0] + 11) % 12) + 1) + ':' + pad(p[1]) + (p[0] < 12 ? ' am' : ' pm'); }
   function shift(t, min) { var p = t.split(':').map(Number), x = ((p[0] * 60 + p[1] + min) % 1440 + 1440) % 1440; return pad(Math.floor(x / 60)) + ':' + pad(x % 60); }
   function txt(h) {
@@ -74,13 +76,13 @@
   function route() { return (location.hash || '#/').replace(/^#\/?/, ''); }
   /* a slim bar instead of a row of tabs: the dashboard is the way into everything */
   function nav(r, st) {
-    var p = G.progress(st.total, C.xp.base), top = r.split('/')[0];
+    var p = G.progress(st.total, C.xp.base), top = r.split('/')[0], ui = S.state.settings.ui;
     var link = function (to, ic, label, on) { return '<a class="nb' + (on ? ' on' : '') + '" href="#/' + to + '" aria-label="' + label + '" title="' + label + '"' + (on ? ' aria-current="page"' : '') + '>' + icon(ic) + '</a>'; };
     return '<div class="navin"><a class="brand" href="#/">' + icon('tree') + '<span>' + esc(S.name()) + '</span></a><span class="sp"></span>' +
-      (r === '' ? LD.life.easySwitch(D.today()) : '') + syncDot() +
-      '<a class="bankchip' + (top === 'shop' ? ' on' : '') + '" href="#/shop" aria-label="' + num(st.bank) + ' XP in the bank, open the shop">' + icon('coin') + '<b>' + num(st.bank) + '</b></a>' +
-      '<a class="lvchip' + (top === 'journey' ? ' on' : '') + '" href="#/journey" aria-label="Level ' + p.level + ', open Journey"><b>Lv ' + p.level + '</b><span class="mini"><i style="width:' + (p.pct * 100).toFixed(0) + '%"></i></span></a>' +
-      link('grove', 'sprout', 'Grove', top === 'grove') + link('stats', 'chart', 'Stats', top === 'stats' || top === 'week') + link('settings', 'gear', 'Settings', top === 'settings') + '</div>';
+      (r === '' && ui.navEasy ? LD.life.easySwitch(D.today()) : '') + syncDot() +
+      (!ui.navBank ? '' : '<a class="bankchip' + (top === 'shop' ? ' on' : '') + '" href="#/shop" aria-label="' + num(st.bank) + ' XP in the bank, open the shop">' + icon('coin') + '<b>' + num(st.bank) + '</b></a>') +
+      (!ui.navLevel ? '' : '<a class="lvchip' + (top === 'journey' ? ' on' : '') + '" href="#/journey" aria-label="Level ' + p.level + ', open Journey"><b>Lv ' + p.level + '</b><span class="mini"><i style="width:' + (p.pct * 100).toFixed(0) + '%"></i></span></a>') +
+      (ui.navGrove ? link('grove', 'sprout', 'Grove', top === 'grove') : '') + (ui.navStats ? link('stats', 'chart', 'Stats', top === 'stats' || top === 'week') : '') + link('settings', 'gear', 'Settings', top === 'settings') + '</div>';
   }
   /* small cloud in the top bar once sync is on: shows whether the last sync worked */
   function syncDot() {
@@ -99,8 +101,8 @@
   /* ================= TODAY ================= */
   function tickRow(h, date, key) {
     var on = !!S.day(date).checks[h.id], a = LD.areaById[h.area];
-    return '<button class="tick' + (on ? ' on' : '') + '" role="checkbox" aria-checked="' + on + '" data-act="check" data-id="' + h.id + '" data-date="' + date + '" data-key="' + (key || 'h-') + h.id + '">' +
-      '<span class="box">' + icon('check') + '</span><span class="lbl">' + esc(txt(h)) + '</span><span class="dot" style="background:' + a.color + '" title="' + a.name + '"></span><span class="xp">+' + (h.xp || S.xp('tick')) + '</span></button>';
+    return '<div class="tw"><button class="tick' + (on ? ' on' : '') + '" role="checkbox" aria-checked="' + on + '" data-act="check" data-id="' + h.id + '" data-date="' + date + '" data-key="' + (key || 'h-') + h.id + '">' +
+      '<span class="box">' + icon('check') + '</span><span class="lbl">' + esc(txt(h)) + '</span><span class="dot" style="background:' + a.color + '" title="' + a.name + '"></span><span class="xp">+' + (h.xp != null ? h.xp : S.xp('tick')) + '</span></button>' + dots('habits', h.id, txt(h)) + '</div>';
   }
   function hero(st, date, isToday) {
     var p = G.progress(st.total, C.xp.base), rank = G.rank(p.level), hr = D.hour();
@@ -138,7 +140,7 @@
       '<label class="mini">Counts towards<select name="area">' + areaOptions('upkeep') + '</select></label><div class="btnrow"><button class="btn sm primary">Add</button><button type="button" class="btn sm ghost" data-act="add-here-cancel">Cancel</button></div></form>' :
       '<button class="addlink" data-act="add-here" data-group="' + g.id + '" data-key="addto-' + g.id + '">+ Add a habit here</button>';
     /* the title opens that time of day's own page, with its history and charts */
-    return '<section class="card' + (now && !all ? ' now' : '') + (all ? ' complete' : '') + '"><header><h3><a class="hlink" href="#/g/' + g.id + '">' + icon(g.icon) + ' ' + g.name + '<span class="chev">›</span></a></h3>' + (now && !all ? '<span class="tag">Now</span>' : '') +
+    return '<section class="card' + (now && !all ? ' now' : '') + (all ? ' complete' : '') + '" data-card="g-' + g.id + '" data-item="groups:' + g.id + '"><header><h3><a class="hlink" href="#/g/' + g.id + '">' + icon(g.icon) + ' ' + g.name + '<span class="chev">›</span></a></h3>' + (now && !all ? '<span class="tag">Now</span>' : '') +
       '<span class="count">' + (all ? 'All done' : hs.length ? done + '/' + hs.length : '') + '</span></header>' + (hs.length ? '<div class="ticks">' + hs.map(function (h) { return tickRow(h, date); }).join('') + '</div>' : '') + trk + add + '</section>';
   }
   function moveCard(date, isToday) {
@@ -157,8 +159,8 @@
   }
   function choreTick(c, date, stt) {
     var a = LD.areaById[c.area || 'upkeep'];
-    return '<button class="tick' + (stt.doneToday ? ' on' : '') + '" role="checkbox" aria-checked="' + stt.doneToday + '" data-act="chore" data-id="' + c.id + '" data-date="' + date + '" data-key="c-' + c.id + '">' +
-      '<span class="box">' + icon('check') + '</span><span class="lbl">' + esc(S.text(c)) + '</span><span class="dot" style="background:' + a.color + '" title="' + a.name + '"></span><span class="xp">+' + c.xp + '</span></button>';
+    return '<div class="tw"><button class="tick' + (stt.doneToday ? ' on' : '') + '" role="checkbox" aria-checked="' + stt.doneToday + '" data-act="chore" data-id="' + c.id + '" data-date="' + date + '" data-key="c-' + c.id + '">' +
+      '<span class="box">' + icon('check') + '</span><span class="lbl">' + esc(S.text(c)) + '</span><span class="dot" style="background:' + a.color + '" title="' + a.name + '"></span><span class="xp">+' + c.xp + '</span></button>' + dots('chores', c.id, S.text(c)) + '</div>';
   }
   function choreCard(date) {
     var list = S.chores().map(function (c) { return { c: c, s: S.choreStatus(c, date) }; });
@@ -174,8 +176,8 @@
     var t = S.day(date).tasks || [];
     return '<section class="card"><header><h3>' + icon('list') + ' Top three</h3><span class="count">' + t.filter(function (x) { return x.d; }).length + '/' + t.length + '</span></header><div class="ticks">' +
       t.map(function (x, i) {
-        return '<div style="display:flex;gap:6px;align-items:center"><button class="tick' + (x.d ? ' on' : '') + '" role="checkbox" aria-checked="' + !!x.d + '" data-act="task" data-i="' + i + '" data-date="' + date + '" data-key="t-' + i + '">' +
-          '<span class="box">' + icon('check') + '</span><span class="lbl">' + esc(x.t) + '</span><span class="xp">+' + C.xp.task + '</span></button><button class="x" data-act="task-del" data-i="' + i + '" data-date="' + date + '" aria-label="Remove task">×</button></div>';
+        return '<div class="tw"><button class="tick' + (x.d ? ' on' : '') + '" role="checkbox" aria-checked="' + !!x.d + '" data-act="task" data-i="' + i + '" data-date="' + date + '" data-key="t-' + i + '">' +
+          '<span class="box">' + icon('check') + '</span><span class="lbl">' + esc(x.t) + '</span><span class="xp">+' + C.xp.task + '</span></button>' + dots('toptasks', date + '|' + i, x.t) + '</div>';
       }).join('') + '</div>' +
       (t.length < 3 ? '<form class="taskadd" data-form="task" data-date="' + date + '"><input type="text" name="t" maxlength="80" placeholder="Add a task for today" aria-label="New task" data-key="task-new"><button class="btn sm">Add</button></form>' : '') + '</section>';
   }
@@ -230,7 +232,7 @@
     var p = G.progress(st.areaXP[a.id] || 0, C.xp.areaBase), stage = G.stage(p.level), ns = G.nextStageLevel(p.level);
     var plant = S.plantOf(a), sky = { sleep: 'night', move: 'dawn', upkeep: 'dusk' }[a.id] || 'day';   /* each section has its own time of day */
     return '<section class="hero pagebanner"><div class="scene" data-scene="' + sky + '" data-mode="banner" data-area="' + a.id + '"></div>' +
-      '<div class="herotop"><div class="ph-main"><p class="eyebrow">Skill · stage ' + (stage + 1) + ' of 6</p><h1>' + a.name + '</h1>' +
+      '<div class="herotop"><div class="ph-main"><p class="eyebrow">Skill · stage ' + (stage + 1) + ' of 6</p><h1 class="withdots"><span>' + a.name + '</span>' + dots('areas', a.id, a.name) + '</h1>' +
       '<p class="blurb">' + esc(a.blurb || '') + '</p><div class="lvrow"><span class="badge sm">' + p.level + '</span>' + xpBar(p) + '<span class="xpnum">' + num(p.into) + ' / ' + num(p.need) + ' XP</span></div>' +
       '<p class="hint">' + (ns ? 'Your ' + P.names[plant] + ' will grow again at level ' + ns + '.' : 'Your ' + P.names[plant] + ' has finished growing.') + '</p></div></div></section>';
   }
@@ -276,7 +278,7 @@
     var n = C.notes[a.id];
     if (!n || !n.length) return '';
     return '<section class="card span2"><header><h3>' + icon('leaf') + ' Field notes</h3></header><div class="notes">' +
-      n.map(function (x) { return '<div class="note"><b>' + esc(x.title) + '</b><p>' + esc(x.body) + '</p></div>'; }).join('') + '</div></section>';
+      n.map(function (x, i) { return '<div class="note"><b class="withdots"><span>' + esc(x.title) + '</span>' + dots('list:notes:' + a.id, i, x.title) + '</b><p>' + esc(x.body) + '</p></div>'; }).join('') + '</div></section>';
   }
 
   /* ---- sleep ---- */
@@ -327,15 +329,15 @@
         goal: s.workoutsPerWeek, goalLabel: 'Target ' + s.workoutsPerWeek, max: top, tickN: top, extra: wk.map(function (x) { return [x.full + ' full, ' + x.min + ' short', '']; }) });
     }, { head: ['Week of', 'Full', '10-minute'], rows: weeks.map(function (w, i) { return [wl[i], String(wk[i].full), String(wk[i].min)]; }).reverse() });
     var next = G.nextPlan(today);
-    var plans = '<section class="card span2"><header><h3>' + icon('pulse') + ' Training plan</h3></header><p class="sub">Two sessions that alternate, built around your home gym. Three a week, with a day between.</p><div class="cards">' +
+    var plans = '<section class="card span2"><header><h3>' + icon('pulse') + ' Training plan</h3></header><p class="sub">Sessions take turns, built around your home gym.</p><div class="cards">' +
       C.workouts.plans.map(function (p) {
-        return '<div class="plan' + (p.id === next ? ' next' : '') + '"><h4>' + esc(p.name) + (p.id === next ? ' <span class="tag">Next up</span>' : '') + '</h4><ol>' +
-          p.exercises.map(function (e) { return '<li><b>' + esc(e.name) + '</b> ' + esc(e.sets) + ' <span>· ' + esc(e.kit) + '</span></li>'; }).join('') + '</ol></div>';
-      }).join('') + '<div class="plan"><h4>' + esc(C.workouts.minimum.name) + '</h4><p style="font-size:14px;color:var(--text2)">' + esc(C.workouts.minimum.text) + '</p></div></div></section>';
+        return '<div class="plan' + (p.id === next ? ' next' : '') + '"><h4>' + esc(p.name) + (p.id === next ? ' <span class="tag">Next up</span>' : '') + dots('plans', p.id, p.name) + '</h4><ol>' +
+          p.exercises.map(function (e) { return '<li><b>' + esc(e.name) + '</b> ' + esc(e.sets) + ' <span>' + (e.kit ? '· ' + esc(e.kit) : '') + '</span>' + dots('exercises', e.k, e.name) + '</li>'; }).join('') + '</ol></div>';
+      }).join('') + '<div class="plan"><h4>' + esc(C.workouts.minimum.name) + dots('minimum', 'min', C.workouts.minimum.name) + '</h4><p style="font-size:14px;color:var(--text2)">' + esc(C.workouts.minimum.text) + '</p></div></div><button class="addlink" data-act="opt-add" data-kind="plans">+ Add a session</button></section>';
     var recent = Object.keys(S.state.days).filter(function (d) { return S.state.days[d].workout; }).sort().reverse().slice(0, 12);
     var log = '<section class="card"><header><h3>Recent sessions</h3></header>' + (recent.length ? '<div class="loglist">' + recent.map(function (d) {
-      var x = S.state.days[d].workout, p = C.workouts.plans.filter(function (q) { return q.id === x.plan; })[0];
-      return '<div><b>' + esc(x.kind === 'full' ? (p ? p.name : 'Full session') : C.workouts.minimum.name) + '</b><span>' + D.fmt(d) + '</span></div>';
+      var x = S.state.days[d].workout, p = C.workouts.allPlans.filter(function (q) { return q.id === x.plan; })[0];
+      return '<div><b>' + esc(x.kind === 'full' ? (p ? p.name : 'Full session') : C.workouts.minimum.name) + '</b><span>' + D.fmt(d) + '</span>' + dots('workoutlog', d, 'session on ' + D.fmt(d)) + '</div>';
     }).join('') + '</div>' : '<p class="empty">No sessions logged yet. Log one from the Today page.</p>') + '</section>';
     var tc = LD.life.areaTasks(a);
     return areaHead(a, st) + suggest + '<div class="tiles">' + tiles + '</div><div class="cards">' + LD.more.workoutCard() + stepsCard + tc.timeline + tc.total + tc.weekly + tc.weekday + sessCard + log + LD.more.sectionCharts(a) + habitGridCard(a) + plans + notesCard(a) + '</div>';
@@ -344,8 +346,8 @@
   /* ---- upkeep ---- */
   function choreRow(c, date) {
     var x = S.choreStatus(c, date), a = LD.areaById[c.area || 'upkeep'];
-    var when = x.doneToday ? 'Done today' : x.fixed ? (x.due ? 'Tonight' : 'Every ' + D.dayNames[c.weekday]) : x.due ? 'Ready when you are' : 'Due ' + dueText(x.dueIn);
-    return '<div class="chore"><div class="ch1"><b>' + esc(S.text(c)) + '</b><span class="when' + (x.due ? ' due' : '') + '">' + when + '</span></div>' +
+    var when = x.doneToday ? 'Done today' : x.wait ? 'Put off until ' + (x.wait === 1 ? 'tomorrow' : D.fmt(D.add(date, x.wait), { day: 'numeric', month: 'short' })) : x.fixed ? (x.due ? 'Tonight' : 'Every ' + D.dayNames[c.weekday]) : x.due ? 'Ready when you are' : 'Due ' + dueText(x.dueIn);
+    return '<div class="chore"><div class="ch1"><b>' + esc(S.text(c)) + '</b><span class="when' + (x.due ? ' due' : '') + '">' + when + '</span>' + dots('chores', c.id, S.text(c)) + '</div>' +
       (x.fixed ? '' : '<div class="meter" style="--c:' + a.color + '" role="img" aria-label="' + Math.round(x.pct * 100) + '% of the way to due"><i style="width:' + (x.pct * 100).toFixed(0) + '%"></i></div>') +
       '<div class="ch2"><span>' + (x.fixed ? '' : 'Every ' + x.every + ' days · ') + (x.last ? 'last done ' + D.fmt(x.last, { day: 'numeric', month: 'short' }) : 'not done yet') + '</span>' +
       '<button class="btn sm' + (x.doneToday ? ' on' : '') + '" aria-pressed="' + x.doneToday + '" data-act="chore" data-id="' + c.id + '" data-date="' + date + '" data-key="cr-' + c.id + '">' + (x.doneToday ? 'Done today' : 'Mark done') + '</button></div></div>';
@@ -376,7 +378,7 @@
   /* ---- food ---- */
   function swapsCard() {
     return '<section class="card span2"><header><h3>Swaps</h3></header><div class="tvwrap" style="max-height:none;margin:0"><table><thead><tr><th>Instead of</th><th>Try</th></tr></thead><tbody>' +
-      C.swaps.map(function (x) { return '<tr><td>' + esc(x.from) + '</td><td>' + esc(x.to) + '</td></tr>'; }).join('') + '</tbody></table></div></section>';
+      C.swaps.map(function (x, i) { return '<tr><td>' + esc(x.from) + '</td><td><span class="withdots"><span>' + esc(x.to) + '</span>' + dots('list:swaps', i, x.from) + '</span></td></tr>'; }).join('') + '</tbody></table></div><button class="addlink" data-act="opt-add" data-kind="list:swaps">+ Add a swap</button></section>';
   }
   function tasksPage(a, st) {
     var days = Object.keys(S.state.days).filter(function (d) { return (S.state.days[d].tasks || []).length; }).sort().reverse().slice(0, 14);
@@ -415,7 +417,7 @@
       '<div class="lvrow">' + xpBar(p) + '<span class="xpnum">' + num(p.into) + ' / ' + num(p.need) + ' XP to level ' + (p.level + 1) + '</span></div></div></section>';
     var trail = '<section class="card span2"><header><h3>' + icon('peak') + ' The trail</h3></header><div class="trail">' + C.ranks.map(function (r, i) {
       var nx = C.ranks[i + 1], cur = p.level >= r.level && (!nx || p.level < nx.level);
-      return '<div class="stop' + (cur ? ' cur' : p.level >= r.level ? ' done' : '') + '"><b>' + r.name + '</b>Level ' + r.level + '</div>';
+      return '<div class="stop' + (cur ? ' cur' : p.level >= r.level ? ' done' : '') + '"><b>' + r.name + '</b>Level ' + r.level + dots('ranks', r.id, r.name) + '</div>';
     }).join('') + '</div></section>';
     var skills = '<section class="card span2"><header><h3>' + icon('leaf') + ' Skills</h3></header><p class="sub">Each section levels up on its own and grows its own plant.</p><div class="skills">' + areas.map(function (a) {
       var q = G.progress(st.areaXP[a.id] || 0, C.xp.areaBase);
@@ -438,9 +440,9 @@
     var log = '<section class="card"><header><h3>Level log</h3></header>' + (st.levelLog.length ? '<div class="loglist">' + st.levelLog.slice().reverse().map(function (x) {
       return '<div><b>Level ' + x.level + (C.ranks.some(function (r) { return r.level === x.level; }) ? ' · ' + G.rank(x.level).name : '') + '</b><span>' + D.fmt(x.date) + '</span></div>';
     }).join('') + '</div>' : '<p class="empty">Your first level-up will be recorded here.</p>') + '</section>';
-    var miles = '<section class="card span2"><header><h3>' + icon('star') + ' Milestones</h3></header><div class="miles">' + C.milestones.map(function (m) {
+    var miles = '<section class="card span2"><header><h3>' + icon('star') + ' Milestones</h3></header><div class="miles">' + C.milestones.filter(function (m) { return !m.removed; }).map(function (m) {
       var g = m.get(st), got = g[0] >= g[1];
-      return '<div class="mile' + (got ? ' got' : '') + '"><b>' + icon(got ? 'check' : 'lock') + esc(m.name) + '</b><p>' + esc(m.text) + '</p><div class="meter" role="img" aria-label="' + num(Math.min(g[0], g[1])) + ' of ' + num(g[1]) + '"><i style="width:' + Math.min(100, g[0] / g[1] * 100).toFixed(0) + '%"></i></div>' +
+      return '<div class="mile' + (got ? ' got' : '') + '"><b>' + icon(got ? 'check' : 'lock') + '<span>' + esc(m.name) + '</span>' + dots('milestones', m.id, m.name) + '</b><p>' + esc(m.text) + '</p><div class="meter" role="img" aria-label="' + num(Math.min(g[0], g[1])) + ' of ' + num(g[1]) + '"><i style="width:' + Math.min(100, g[0] / g[1] * 100).toFixed(0) + '%"></i></div>' +
         '<p style="margin:5px 0 0">' + (got ? 'Earned' : num(g[0]) + ' of ' + num(g[1])) + '</p></div>';
     }).join('') + '</div></section>';
     var tiles = '<div class="tiles">' + tile('Total XP', num(st.total)) + tile('Days logged', String(st.totals.daysLogged)) + tile('Habit ticks', num(st.totals.ticks)) +
@@ -452,38 +454,14 @@
   function toggle(kind, item, label) {
     return '<input type="checkbox" data-on="' + kind + '" data-id="' + item.id + '"' + (S.isOn(kind, item) ? ' checked' : '') + ' aria-label="Show ' + esc(label) + '" data-key="sw-' + kind + '-' + item.id + '">';
   }
-  /* a habit or chore row: name, optional extra control, rename button, on/off. Turns into a small form while renaming. */
-  function itemRow(kind, item, label, small, extra) {
-    if (view.edit === kind + ':' + item.id) {
-      var raw = S.text(item);
-      return '<form class="sw edit" data-form="rename" data-id="' + item.id + '"><input type="text" name="t" maxlength="80" value="' + esc(raw) + '" aria-label="Name" data-key="rename">' +
-        '<button class="btn sm primary">Save</button><button type="button" class="btn sm ghost" data-act="edit-cancel">Cancel</button>' +
-        (item.custom ? '<button type="button" class="btn sm danger" data-act="remove" data-kind="' + kind + '" data-id="' + item.id + '">Remove</button>' : '') +
-        (raw.indexOf('{') >= 0 ? '<small>{wake}, {bed} and {screens} are filled in from your target times.</small>' : '') + '</form>';
-    }
-    return '<div class="sw"><span class="nm">' + esc(label) + (small ? '<small>' + esc(small) + '</small>' : '') + '</span>' + (extra || '') +
-      '<button class="x" data-act="edit" data-kind="' + kind + '" data-id="' + item.id + '" aria-label="Rename ' + esc(label) + '" title="Rename" data-key="ed-' + item.id + '">' + icon('pencil') + '</button>' + toggle(kind, item, label) + '</div>';
+  /* a row in Settings: name, optional extra control, the options button and an on/off switch */
+  function itemRow(kind, item, label, small, extra, dot) {
+    return '<div class="sw">' + (dot || '') + '<span class="nm">' + esc(label) + (small ? '<small>' + esc(small) + '</small>' : '') + '</span>' + (extra || '') +
+      dots(kind, item.id, label, true) + toggle(kind, item, label) + '</div>';
   }
-  /* a habit in Settings. The pencil opens a small form: rename it, move it to another time of day, change its place in the list. */
   function habitRow(h) {
-    var a = LD.areaById[h.area], label = txt(h), dys = S.state.settings.days[h.id];
-    if (view.edit === 'habits:' + h.id) {
-      var raw = S.text(h);
-      var chips = '<div class="daysrow"><span>On these days</span>' + ['M', 'T', 'W', 'T', 'F', 'S', 'S'].map(function (L, i) {
-        return '<label class="daychip"><input type="checkbox" name="d' + i + '"' + (!dys || dys.indexOf(i) >= 0 ? ' checked' : '') + ' aria-label="' + D.dayNames[i] + '"><span>' + L + '</span></label>';
-      }).join('') + '</div>';
-      return '<form class="sw edit" data-form="edit-habit" data-id="' + h.id + '"><input type="text" name="t" maxlength="80" value="' + esc(raw) + '" aria-label="Name" data-key="rename">' +
-        '<label class="mini">Shows in<select name="group">' + groupOptions(h.group) + '</select></label>' +
-        (h.custom ? '<label class="mini">Counts towards<select name="area">' + areaOptions(h.area) + '</select></label>' : '') + chips +
-        '<div class="btnrow"><button class="btn sm primary">Save</button><button type="button" class="btn sm ghost" data-act="edit-cancel">Cancel</button>' +
-        '<button type="button" class="btn sm ghost" data-act="move" data-id="' + h.id + '" data-dir="-1" aria-label="Move up the list" title="Move up" data-key="mv-up">▲</button>' +
-        '<button type="button" class="btn sm ghost" data-act="move" data-id="' + h.id + '" data-dir="1" aria-label="Move down the list" title="Move down" data-key="mv-down">▼</button>' +
-        (h.custom ? '<button type="button" class="btn sm danger" data-act="remove" data-kind="habits" data-id="' + h.id + '">Remove</button>' : '') + '</div>' +
-        (raw.indexOf('{') >= 0 ? '<small>{wake}, {bed} and {screens} are filled in from your target times.</small>' : '') + '</form>';
-    }
-    return '<div class="sw"><span class="dot" style="background:' + a.color + '" title="Counts towards ' + a.name + '"></span><span class="nm">' + esc(label) +
-      (dys ? '<small>' + dys.map(function (i) { return D.dayNames[i].slice(0, 3); }).join(', ') + ' only</small>' : '') + '</span>' +
-      '<button class="x" data-act="edit" data-kind="habits" data-id="' + h.id + '" aria-label="Change ' + esc(label) + '" title="Rename, move or reorder" data-key="ed-' + h.id + '">' + icon('pencil') + '</button>' + toggle('habits', h, label) + '</div>';
+    var a = LD.areaById[h.area], dys = S.state.settings.days[h.id];
+    return itemRow('habits', h, txt(h), dys ? dys.map(function (i) { return D.dayNames[i].slice(0, 3); }).join(', ') + ' only' : '', '', '<span class="dot" style="background:' + a.color + '" title="Counts towards ' + a.name + '"></span>');
   }
   function settings(st) {
     var s = S.state.settings, ui = s.ui;
@@ -509,10 +487,10 @@
       '<p class="hint">Plants, decorations, the season and the sky are on the <a href="#/grove">Grove page</a>.</p></section>';
 
     var sections = '<section class="card" id="sections"><header><h3>' + icon('leaf') + ' Sections</h3></header><p class="sub">Switch a section on when you are ready for it. Turning one off hides it and keeps its history.</p>' +
-      C.areas.map(function (a) { return '<label class="sw"><span class="nm">' + a.name + '<small>' + esc(a.blurb || '') + '</small></span>' + toggle('areas', a, a.name) + '</label>'; }).join('') + '</section>';
+      C.areas.filter(function (a) { return !a.removed; }).map(function (a) { return itemRow('areas', a, a.name, a.blurb || '', '', '<span class="dot" style="background:' + a.color + '"></span>'); }).join('') + '<button class="addlink" data-act="opt-add" data-kind="areas">+ Add your own section</button></section>';
 
     var all = S.allHabits();
-    var habits = '<section class="card"><header><h3>' + icon('check') + ' Daily habits</h3></header><p class="sub">Listed by the card they appear on. The pencil renames a habit, moves it to another time of day, or changes its place in the list. The dot shows which section it counts towards.</p>' +
+    var habits = '<section class="card"><header><h3>' + icon('check') + ' Daily habits</h3></header><p class="sub">Listed by the card they appear on. The ⋯ button renames, moves, copies or deletes one. The dot shows which section it counts towards.</p>' +
       C.groups.map(function (g) {
         var hs = all.filter(function (h) { return h.group === g.id && S.isOn('areas', LD.areaById[h.area]); });
         return '<p class="grp">' + g.name + '</p>' + (hs.length ? hs.map(habitRow).join('') : '<p class="empty">Nothing here yet.</p>');
@@ -539,13 +517,17 @@
     var rewards = '<section class="card"><header><h3>' + icon('star') + ' Rewards</h3></header><p class="sub">How much XP things are worth. Changing these re-scores your history too.</p><div class="fields">' +
       fld('Each habit tick', 'xp', 'tick', 'number', S.xp('tick'), 'min="1" max="100"') + fld('Full workout', 'xp', 'workoutFull', 'number', S.xp('workoutFull'), 'min="1" max="200"') +
       fld('10-minute workout', 'xp', 'workoutMin', 'number', S.xp('workoutMin'), 'min="1" max="200"') +
-      fld('Each tracker filled in', 'xp', 'track', 'number', S.xp('track'), 'min="0" max="50"') + fld('Finishing an Easy day', 'xp', 'easyDone', 'number', S.xp('easyDone'), 'min="0" max="200"') + '</div></section>';
+      fld('Each tracker filled in', 'xp', 'track', 'number', S.xp('track'), 'min="0" max="50"') + fld('Finishing an Easy day', 'xp', 'easyDone', 'number', S.xp('easyDone'), 'min="0" max="200"') +
+      fld('Each top-three task', 'xp', 'task', 'number', S.xp('task'), 'min="0" max="200"') + fld('Energy or mood tap', 'xp', 'checkin', 'number', S.xp('checkin'), 'min="0" max="50"') +
+      fld('Each minute of focus', 'xp', 'focusPerMin', 'number', S.xp('focusPerMin'), 'min="0" max="5" step="0.05"') + fld('Steps, up to', 'xp', 'stepsMax', 'number', S.xp('stepsMax'), 'min="0" max="200"') +
+      fld('Reaching the step goal', 'xp', 'stepsGoalBonus', 'number', S.xp('stepsGoalBonus'), 'min="0" max="200"') + fld('Each weekly quest', 'xp', 'quest', 'number', C.questXP, 'min="0" max="500"') +
+      fld('Coming back after a break', 'xp', 'comeback', 'number', S.xp('comeback'), 'min="0" max="500"') + '</div></section>';
 
     var data = '<section class="card"><header><h3>Your data</h3></header><p class="sub">Saved in this browser on this device. Download a backup now and then.</p><div class="btnrow">' +
       '<button class="btn" data-act="export">Download backup</button><label class="btn" style="cursor:pointer">Restore backup<input type="file" accept="application/json,.json" data-import hidden></label>' +
       (S.state.demo ? '<button class="btn primary" data-act="demo-clear">Clear demo data</button>' : '<button class="btn ghost" data-act="demo-load">Show demo data</button>') +
       '<button class="btn danger" data-act="reset">Erase everything</button></div>' + LD.more.safetyCopies() + '</section>';
-    return '<h2 class="section-title" style="margin-top:4px">Settings</h2><div class="cards flow wide">' + targets + look + sections + habits + LD.life.settingsCards() + LD.weather.card() + chores + day + LD.more.remindersCard() + rewards + syncCard() + data + '</div>' +
+    return '<h2 class="section-title" style="margin-top:4px">Settings</h2><div class="cards flow wide">' + LD.options.settingsCard() + targets + look + sections + habits + LD.life.settingsCards() + LD.weather.card() + chores + day + LD.more.remindersCard() + rewards + syncCard() + data + LD.options.deletedCard() + '</div>' +
       '<p class="version">' + esc(S.name()) + ' version ' + esc(C.version) + '</p>';
   }
   /* choose what grows for each section (shown on the Grove page) */
@@ -594,7 +576,10 @@
   function mount() {
     Array.prototype.forEach.call(document.querySelectorAll('[data-chart]'), function (el) {
       var w = Math.floor(el.clientWidth); if (w < 160) w = 320;
+      if (el.closest('.folded')) return;
+      LD.options.chartFor(el);   /* this card's own colour, height or form */
       el.innerHTML = charts[+el.dataset.chart](w);
+      LD.options.chartFor(null);
     });
     /* every picture of the grove: the Today header, the big one on the Grove page, and section banners */
     var scenes = document.querySelectorAll('[data-scene]');
@@ -650,6 +635,8 @@
     /* every page but the dashboard has a way back to it */
     var back = r && r !== '' ? '<a class="back" href="#/">' + icon('home') + ' Dashboard</a>' : '';
     $app.innerHTML = banner() + back + html;
+    document.body.dataset.dots = S.state.settings.ui.dots;
+    LD.options.layout($app, a && !S.isOn('areas', a) ? '' : r);   /* the owner's order, hidden and folded cards */
     mount();
     $tip.hidden = true;
     if (view.pop) {   /* the box that was just ticked gives a small bounce */
@@ -690,6 +677,7 @@
   }
   /* run a change, redraw, then celebrate whatever it earned */
   function act(fn, ev) {
+    LD.options.forget();   /* something new was logged, so the last Undo no longer fits */
     var b = snap(); fn(); var a = snap(), d = a.total - b.total, fx = S.state.settings.ui.fx;
     C.areas.forEach(function (ar) { if (G.stage(a.areas[ar.id]) > G.stage(b.areas[ar.id])) view.grew = ar.id; });   /* that plant grows in front of you */
     render();
@@ -717,28 +705,18 @@
       case 'chore': view.pop = d.key; act(function () { S.toggleChore(d.id, d.date); }, e); break;
       case 'workout': act(function () { S.setWorkout(d.date, d.kind); }, e); break;
       case 'task': act(function () { S.toggleTask(d.date, +d.i); }, e); break;
-      case 'task-del': act(function () { S.removeTask(d.date, +d.i); }); break;
       case 'date':
         var t = D.today(), cur = view.date || t;
         view.date = d.d === '0' ? t : D.add(cur, +d.d);
         if (view.date > t) view.date = t;
         render(); break;
       case 'goal': S.state.settings.stepGoal = +d.v; S.save(); render(); toast('Step goal set to ' + num(+d.v)); break;
-      case 'edit':
-        view.edit = d.kind + ':' + d.id; render();
-        var inp = $app.querySelector('[data-key="rename"]'); if (inp) { inp.focus(); inp.select(); }
-        break;
-      case 'edit-cancel': view.edit = null; render(); break;
-      case 'move': S.moveHabit(d.id, +d.dir); render(); break;
       case 'add-here':
         view.addTo = d.group; render();
         var ai = $app.querySelector('[data-key="add-here"]'); if (ai) ai.focus();
         break;
       case 'add-here-cancel': view.addTo = null; render(); break;
       case 'reload': location.reload(); break;
-      case 'remove':
-        if (confirm('Remove this from your lists? Everything you already ticked, and its XP, is kept.')) { S.removeCustom(d.kind, d.id); view.edit = null; render(); }
-        break;
       case 'welcome-hide': S.state.welcomed = true; S.save(); render(); break;
       case 'demo-load': S.loadDemo(); view.date = null; render(); window.scrollTo(0, 0); break;
       case 'demo-clear': S.clearDemo(); view.date = null; render(); window.scrollTo(0, 0); break;
@@ -780,7 +758,7 @@
     if (d.plant) { S.state.settings.plants[d.plant] = el.value; S.save(); render(); return; }
     if (d.ui || d.xp) {
       var val = el.type === 'checkbox' ? el.checked : el.value;
-      if (el.type === 'number') { val = parseInt(val, 10); if (!(val >= +el.min && val <= +el.max)) { render(); return; } }
+      if (el.type === 'number') { val = /\./.test(el.step) ? Math.round(parseFloat(val) * 100) / 100 : parseInt(val, 10); if (!(val >= +el.min && val <= +el.max)) { render(); return; } }
       if (el.type === 'text') val = val.trim().slice(0, 24);
       if (d.ui) S.state.settings.ui[d.ui] = val; else S.state.settings.xp[d.xp] = val;
       S.save(); render(); return;
@@ -807,17 +785,6 @@
     else if (kind === 'sync-connect') {
       view.syncMsg = 'Connecting.';
       LD.sync.connect(v, f.elements.k.value).then(function (err) { view.syncMsg = err; render(); if (!err) toast('Connected. Your data is syncing.'); });
-    }
-    else if (kind === 'rename') { S.rename(f.dataset.id, v); view.edit = null; }
-    else if (kind === 'edit-habit') {
-      var hb = S.habit(f.dataset.id);
-      S.rename(f.dataset.id, hb && v === hb.text ? '' : v);
-      S.setGroup(f.dataset.id, f.elements.group.value);
-      if (f.elements.area) S.setArea(f.dataset.id, f.elements.area.value);
-      var days = [];
-      for (var di = 0; di < 7; di++) if (f.elements['d' + di] && f.elements['d' + di].checked) days.push(di);
-      S.setDays(f.dataset.id, days);
-      view.edit = null;
     }
     else if (kind === 'add-here') { S.addHabit(v, f.elements.area.value, f.dataset.group); view.addTo = null; toast('Habit added'); }
     else if (kind === 'add-habit') { S.addHabit(v, f.elements.area.value, f.elements.group.value); toast('Habit added'); }
@@ -857,13 +824,14 @@
   var rt;
   window.addEventListener('resize', function () { clearTimeout(rt); rt = setTimeout(mount, 150); });
   window.addEventListener('hashchange', function () {
+    LD.options.close(true);
     render();
     var anchor = route().split('/')[0] === 'settings' && document.getElementById(route().split('/')[1] || '-');
     if (anchor) anchor.scrollIntoView({ block: 'start' }); else window.scrollTo(0, 0);
   });
 
   /* sync hooks: redraw when data arrives, unless the owner is in the middle of typing */
-  function typing() { var t = document.activeElement && document.activeElement.tagName; return t === 'INPUT' || t === 'TEXTAREA' || t === 'SELECT'; }
+  function typing() { if (LD.options.isOpen()) return true; var t = document.activeElement && document.activeElement.tagName; return t === 'INPUT' || t === 'TEXTAREA' || t === 'SELECT'; }
   LD.sync.onChange = function () { if (!typing()) render(); LD.weather.refresh(); };
   LD.sync.onStatus = function () {
     if (route() === 'settings' && !typing()) render();
@@ -880,7 +848,7 @@
 
   /* helpers that pages-more.js and extras.js use */
   LD.ui = { icon: icon, tile: tile, chart: chart, chartCard: chartCard, tableView: tableView, legend: legend, xpBar: xpBar, txt: txt, fmtTime: fmtTime, shift: shift,
-            num: num, toast: toast, render: render, act: act, view: view, phaseNow: phaseNow, copyText: copyText, plantsCard: plantsCard, tickRow: tickRow };
+            num: num, toast: toast, render: render, act: act, view: view, phaseNow: phaseNow, copyText: copyText, plantsCard: plantsCard, tickRow: tickRow, dueText: dueText };
 
   window.addEventListener('error', function (e) { if (e.filename && e.filename.indexOf('/js/') >= 0) crash(e.error || e.message); });
   /* On the published site, keep a copy of the app on the device so it opens without a connection (see sw.js). */

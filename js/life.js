@@ -148,7 +148,7 @@
         (t.unit && t.unit !== '$' ? '<i>' + esc(t.unit) + '</i>' : '') + '</span>';
     }
     return '<div class="trk' + (v != null ? ' set' : '') + '"><span class="tn">' + esc(S.text(t)) + (t.kind === 'scale' && t.lo ? '<small>1 ' + esc(t.lo) + ' · 5 ' + esc(t.hi) + '</small>' : '') + '</span>' + ctl +
-      (a ? '<span class="dot" style="background:' + a.color + '" title="' + a.name + '"></span>' : '') + '</div>';
+      (a ? '<span class="dot" style="background:' + a.color + '" title="' + a.name + '"></span>' : '') + LD.options.dots('trackers', id, S.text(t)) + '</div>';
   };
   L.trackersFor = function (gid, date) {
     var ts = S.trackers(gid);
@@ -238,11 +238,11 @@
       vals = raw.map(function (v) { return v == null ? null : v / top; });   /* bars are tasks, scaled to this section's busiest day */
       sub = a.id === 'study' ? (function () { var m = 0; wk.forEach(function (d) { S.focusOn(d).forEach(function (f) { if (f.ok) m += f.m; }); }); return m ? m + ' focus min this week' : 'No focus yet this week'; })()
         : any7 ? tasks(n7) + ' in 7 days' : 'Nothing logged this week';
-      out += '<a class="lifetile" href="#/' + a.id + '" style="--c:' + a.color + '"><span class="lp">' + P.single(S.plantOf(a), G.stage(Lv), 54) + '</span>' +
-        '<span class="lt"><b>' + a.name + '</b><small>Level ' + Lv + ' · ' + sub + '</small>' + spark(vals, a.color) + '</span></a>';
+      out += '<div class="ltw"><a class="lifetile" href="#/' + a.id + '" style="--c:' + a.color + '"><span class="lp">' + P.single(S.plantOf(a), G.stage(Lv), 54) + '</span>' +
+        '<span class="lt"><b>' + a.name + '</b><small>Level ' + Lv + ' · ' + sub + '</small>' + spark(vals, a.color) + '</span></a>' + LD.options.dots('areas', a.id, a.name) + '</div>';
     });
     out += '<a class="lifetile shop" href="#/shop"><span class="lp coin">' + U().icon('coin') + '</span><span class="lt"><b>Bank</b><small>' + num(st.bank) + ' XP to spend</small><span class="tl2">Treats, decorations and plants</span></span></a>';
-    var off = C.areas.filter(function (a) { return !S.isOn('areas', a); });
+    var off = C.areas.filter(function (a) { return !a.removed && !S.isOn('areas', a); });
     if (off.length) out += '<a class="lifetile add" href="#/settings/sections"><span class="lp">+</span><span class="lt"><b>More of life</b><small>' + off.map(function (a) { return a.name; }).join(', ') + '</small><span class="tl2">Switch one on in Settings</span></span></a>';
     return '<div class="lifegrid">' + out + '</div>';
   };
@@ -252,7 +252,7 @@
     var g = groupById[gid], ui = U(), today = D.today(), all = S.allHabits().filter(function (h) { return h.group === gid && S.isOn('habits', h) && S.isOn('areas', LD.areaById[h.area]); });
     var last28 = D.range(today, 28), color = gid === 'morning' ? '#c98500' : gid === 'day' ? '#199e70' : '#3987e5';
     var head = '<section class="hero pagebanner"><div class="scene" data-scene="' + GROUP_SKY[gid] + '" data-mode="banner" data-area="-"></div>' +
-      '<div class="herotop"><div class="ph-main"><p class="eyebrow">Time of day</p><h1>' + g.name + '</h1><p class="blurb">' + all.length + ' habits and ' + S.trackers(gid).length + ' trackers. Tick them here or on the dashboard; the charts below are their history.</p></div></div></section>';
+      '<div class="herotop"><div class="ph-main"><p class="eyebrow">Time of day</p><h1 class="withdots"><span>' + g.name + '</span>' + LD.options.dots('groups', gid, g.name) + '</h1><p class="blurb">' + all.length + ' habits and ' + S.trackers(gid).length + ' trackers. Tick them here or on the dashboard; the charts below are their history.</p></div></div></section>';
     var gd = last28.map(function (d) { return L.groupDay(gid, d).pct; }).filter(function (v) { return v != null; });
     var count = function (d) { return L.groupCount(gid, d); }, wk = D.range(today, 7).map(count).filter(some), c28 = last28.map(count).filter(some);
     var rates = all.map(function (h) {
@@ -342,8 +342,9 @@
       var n2 = w < 520 ? 21 : 42, o = { name: name, values: vals.slice(-n2), labels: lab.slice(-n2), tips: tips.slice(-n2), color: color, goal: t.goal, goalLabel: 'Goal', unit: unitOf(t), max: t.kind === 'scale' ? 5 : null, fmt: function (v) { return showVal(t, v); } };
       return form === 'bars' ? CH.bars(w, o) : CH.line(w, o);
     };
-    return ui.chartCard(ui.icon('pulse') + ' ' + esc(name), sub, fn, { head: ['Day', name], rows: dts.slice().reverse().filter(function (d) { return S.val(d, t.id) != null; }).map(function (d) { return [D.fmt(d), showVal(t, S.val(d, t.id))]; }) }, pick);
+    return ui.chartCard(ui.icon('pulse') + ' ' + esc(name), sub, fn, { head: ['Day', name], rows: dts.slice().reverse().filter(function (d) { return S.val(d, t.id) != null; }).map(function (d) { return [D.fmt(d), showVal(t, S.val(d, t.id))]; }) }, pick).replace('<section class="card', '<section data-card="t-' + t.id + '" data-item="trackers:' + t.id + '" class="card');
   };
+  L.forms = FORMS;
   function toMin(hm) { var p = String(hm || '').split(':'); return p.length === 2 ? +p[0] * 60 + +p[1] : null; }
 
   /* extra cards for a section page: its trackers, and focus for Study */
@@ -385,6 +386,7 @@
     }
     var lens = C.focus.lengths.map(function (m) { return '<button class="chip' + (m === set.mins ? ' on' : '') + '" data-act="focus-len" data-m="' + m + '" aria-pressed="' + (m === set.mins) + '">' + m + ' min</button>'; }).join('');
     var labels = (set.labels || C.focus.labels).map(function (l) { return '<button class="chip' + (l === set.label ? ' on' : '') + '" data-act="focus-label" data-l="' + esc(l) + '" aria-pressed="' + (l === set.label) + '">' + esc(l) + '</button>'; }).join('');
+    if (big || onArea) { labels += '<button class="chip edit" data-act="opt-list" data-kind="labels">Edit names</button>'; lens += '<button class="chip edit" data-act="opt-list" data-kind="lengths">Edit times</button>'; }
     var plants = FOCUS_PLANTS.map(function (p) { return '<button class="chip pl' + (p === set.plant ? ' on' : '') + '" data-act="focus-plant" data-p="' + p + '" aria-pressed="' + (p === set.plant) + '" title="' + esc(P.names[p]) + '">' + P.single(p, 4, 34) + '</button>'; }).join('');
     return '<section class="card focuscard">' + head + '<p class="sub">Plant a seed and work. It grows while you do, and you harvest it at the end. Stop early and it wilts; nothing else is lost.</p>' +
       '<div class="chips">' + lens + '</div>' + (big || onArea ? '<div class="chips">' + labels + '</div><div class="chips plants">' + plants + '</div>' : '') +
@@ -459,6 +461,10 @@
     var shelf = '<section class="card"><header><h3>' + ui.icon('star') + ' Harvest shelf</h3></header>' + (ok.length ? '<div class="shelf">' + Object.keys(counts).map(function (p) {
       return '<div class="jar">' + P.single(p, 5, 74) + '<b>' + counts[p] + '</b><small>' + esc(P.names[p] || p) + '</small></div>';
     }).join('') + '</div>' : '<p class="empty">Your first harvest goes here.</p>') + '</section>';
+    var recent = all.slice().reverse().slice(0, 12), log = recent.length ? '<section class="card"><header><h3>' + ui.icon('list') + ' Recent focus sessions</h3></header><div class="loglist">' + recent.map(function (r) {
+      var i = S.state.days[r.d].focus.indexOf(r.x);
+      return '<div><b>' + esc(r.x.l) + ' <small>' + r.x.m + ' min, ' + (r.x.ok ? 'harvested' : 'wilted') + '</small></b><span>' + D.fmt(r.d) + '</span>' + LD.options.dots('focuslog', r.d + '|' + i, r.x.l + ' on ' + D.fmt(r.d)) + '</div>';
+    }).join('') + '</div></section>' : '';
     var days = daysSoFar(), byDay = {}, wiltDay = {};
     all.forEach(function (r) { if (r.x.ok) byDay[r.d] = (byDay[r.d] || 0) + r.x.m; else wiltDay[r.d] = (wiltDay[r.d] || 0) + 1; });
     var color = LD.areaById.study.color;
@@ -476,11 +482,11 @@
     var stack = all.length ? ui.chartCard(ui.icon('leaf') + ' Harvested and wilted', 'Sessions each week.', function (w) {
       return CH.stacked(w, { name: 'Sessions per week', labels: weeks.map(function (x) { return D.fmt(x, short); }), tips: weeks.map(function (x) { return 'Week of ' + D.fmt(x, short); }), series: [{ name: 'Harvested', values: weeks.map(function (x) { return inWk(x, true); }), color: '#3987e5' }, { name: 'Wilted', values: weeks.map(function (x) { return inWk(x, false); }), color: '#c98500' }] });
     }, { head: ['Week of', 'Harvested', 'Wilted'], rows: weeks.map(function (x) { return [D.fmt(x, short), String(inWk(x, true)), String(inWk(x, false))]; }) }, ui.legend([['Harvested', '#3987e5'], ['Wilted', '#c98500']])) : '';
-    return '<h2 class="section-title" style="margin-top:4px">Focus</h2><div class="cards">' + L.focusPanel(false, true).replace('class="card focuscard', 'class="card span2 focuscard') + shelf + '</div>' + tiles + '<div class="cards">' + timeline + donut + times + stack + '</div>';
+    return '<h2 class="section-title" style="margin-top:4px">Focus</h2><div class="cards">' + L.focusPanel(false, true).replace('class="card focuscard', 'class="card span2 focuscard') + shelf + '</div>' + tiles + '<div class="cards">' + timeline + donut + times + stack + log + '</div>';
   };
 
   /* ================= the bank and shop ================= */
-  function price(id) { return C.prices[id] != null ? C.prices[id] : 900; }
+  function price(id) { var own = S.state.settings.cost[id]; if (own != null) return own; return C.prices[id] != null ? C.prices[id] : 900; }
   L.shopItems = function () {
     return {
       decor: P.decor.map(function (d) { return { id: d.id, name: d.name, kind: 'decor', cost: price(d.id) }; }).sort(function (a, b) { return a.cost - b.cost; }),
@@ -512,17 +518,17 @@
     var top = '<section class="card bankcard"><div class="bankfig">' + ui.icon('coin') + '<div><b>' + num(bank) + '</b><span>XP in the bank</span></div></div>' +
       '<p class="sub">Every XP you earn also lands here. Spend it on treats in real life or things for your grove. Spending never lowers your level or your plants.</p>' +
       '<div class="tiles in">' + ui.tile('Earned', num(st.total), 'all time') + ui.tile('Spent', num(st.spent), S.buys().length + ' purchases') + '</div></section>';
-    var treats = '<section class="card"><header><h3>' + ui.icon('star') + ' Treats</h3><a class="more" href="#/settings/treats">Edit</a></header><p class="sub">Real rewards. Buy it here, then go and enjoy it.</p><div class="shoplist">' +
-      it.treat.map(function (x) { return '<div class="shoprow"><span class="nm">' + esc(x.name) + '</span><span class="pr">' + num(x.cost) + '</span>' + buyBtn(x, bank) + '</div>'; }).join('') + '</div></section>';
+    var treats = '<section class="card"><header><h3>' + ui.icon('star') + ' Treats</h3></header><p class="sub">Real rewards. Buy it here, then go and enjoy it.</p><div class="shoplist">' +
+      it.treat.map(function (x) { return '<div class="shoprow"><span class="nm">' + esc(x.name) + '</span><span class="pr">' + num(x.cost) + '</span>' + buyBtn(x, bank) + LD.options.dots('treats', x.id, x.name) + '</div>'; }).join('') + '</div><button class="addlink" data-act="opt-add" data-kind="treats">+ Add a treat</button></section>';
     var decor = '<section class="card span2"><header><h3>' + ui.icon('tree') + ' For your grove</h3><a class="more" href="#/grove">See the grove</a></header><div class="decorgrid shopgrid">' +
-      it.decor.map(function (x) { return '<div class="decor' + (S.owns(x.id) ? ' on' : '') + '">' + P.decorIcon(x.id, 76) + '<b>' + esc(x.name) + '</b>' + buyBtn(x, bank) + '</div>'; }).join('') + '</div></section>';
+      it.decor.map(function (x) { return '<div class="decor' + (S.owns(x.id) ? ' on' : '') + '">' + P.decorIcon(x.id, 76) + '<b>' + esc(x.name) + '</b>' + buyBtn(x, bank) + LD.options.dots('decor', x.id, x.name) + '</div>'; }).join('') + '</div></section>';
     var plants = '<section class="card"><header><h3>' + ui.icon('sprout') + ' Plants</h3></header><p class="sub">New kinds to grow for any section. Choose them on the Grove page.</p><div class="decorgrid shopgrid">' +
-      it.plant.map(function (x) { return '<div class="decor' + (S.owns(x.id) ? ' on' : '') + '">' + P.single(x.id, 4, 76) + '<b>' + esc(x.name) + '</b>' + buyBtn(x, bank) + '</div>'; }).join('') + '</div></section>';
+      it.plant.map(function (x) { return '<div class="decor' + (S.owns(x.id) ? ' on' : '') + '">' + P.single(x.id, 4, 76) + '<b>' + esc(x.name) + '</b>' + buyBtn(x, bank) + LD.options.dots('plantkinds', x.id, x.name) + '</div>'; }).join('') + '</div></section>';
     var hist = S.buys().slice(0, 12);
     var history = '<section class="card"><header><h3>' + ui.icon('list') + ' Recent</h3></header>' + (hist.length ? '<div class="shoplist">' + hist.map(function (b) {
       var idx = (S.state.days[b.date].buys || []).map(function (x) { return x.id + x.c; }).lastIndexOf(b.id + b.c);
       return '<div class="shoprow"><span class="nm">' + esc(b.n || b.id) + '<small>' + D.fmt(b.date) + '</small></span><span class="pr">−' + num(b.c) + '</span>' +
-        (b.date === today ? '<button class="btn sm ghost" data-act="unbuy" data-date="' + b.date + '" data-i="' + idx + '">Undo</button>' : '<span></span>') + '</div>';
+        (b.date === today ? '<button class="btn sm ghost" data-act="unbuy" data-date="' + b.date + '" data-i="' + idx + '">Undo</button>' : '<span></span>') + LD.options.dots('buys', b.date + '|' + idx, b.n || b.id) + '</div>';
     }).join('') + '</div>' : '<p class="empty">Nothing bought yet.</p>') + '</section>';
     /* bank over time: earned and spent, week by week */
     var weeks = []; for (var k = 11; k >= 0; k--) weeks.push(D.add(D.weekStart(today), -7 * k));
@@ -557,7 +563,7 @@
         var a = LD.areaById[t.area], hidden = a && !S.isOn('areas', a);
         return '<div class="row"><span class="nm">' + esc(S.text(t)) + '<small>' + KIND_NAME[t.kind] + (t.unit ? ', ' + esc(t.unit) : '') + (a ? ' · ' + a.name + (hidden ? ' (section off)' : '') : '') + '</small></span>' +
           '<select data-tgroup="' + t.id + '" aria-label="Card for ' + esc(S.text(t)) + '" data-key="tg-' + t.id + '">' + gopts(S.groupOf(t)) + '</select>' +
-          (t.custom ? '<button class="x" data-act="tr-remove" data-id="' + t.id + '" aria-label="Remove ' + esc(S.text(t)) + '">×</button>' : '') +
+          LD.options.dots('trackers', t.id, S.text(t), true) +
           '<input type="checkbox" class="tg" data-on="trackers" data-id="' + t.id + '"' + (S.isOn('trackers', t) ? ' checked' : '') + ' aria-label="Show ' + esc(S.text(t)) + '" data-key="on-tr-' + t.id + '"></div>';
       }).join('') +
       '<form class="addrow" data-form="add-tracker"><p class="grp" style="flex-basis:100%;margin:0">Add a tracker</p><input type="text" name="t" maxlength="60" placeholder="For example: Pages read" aria-label="New tracker" required>' +
@@ -569,18 +575,16 @@
     var treats = '<section class="card" id="treats"><header><h3>' + icon('coin') + ' Treats and prices</h3></header><p class="sub">What a real-life reward costs in XP. A good day earns roughly 100 to 150 XP.</p>' +
       S.treats().map(function (t) {
         return '<div class="row"><span class="nm">' + esc(t.text) + '</span><input type="number" min="0" max="100000" step="10" value="' + t.cost + '" data-cost="' + t.id + '" aria-label="Price of ' + esc(t.text) + '" data-key="cost-' + t.id + '">' +
-          (t.custom ? '<button class="x" data-act="treat-remove" data-id="' + t.id + '" aria-label="Remove ' + esc(t.text) + '">×</button>' : '') + '</div>';
+          LD.options.dots('treats', t.id, t.text, true) + '</div>';
       }).join('') +
       '<form class="addrow" data-form="add-treat"><input type="text" name="t" maxlength="60" placeholder="For example: New book" aria-label="New treat" required>' +
       '<label class="every">costs <input type="number" name="cost" min="0" max="100000" step="10" value="600" aria-label="Price"> XP</label><button class="btn sm primary">Add treat</button></form></section>';
     var f = s.focus;
     var focus = '<section class="card"><header><h3>' + icon('sprout') + ' Focus sessions</h3></header><div class="fields"><div class="fld"><label for="f-len">Usual length</label><select id="f-len" data-focus-set="mins" data-key="f-len">' +
       C.focus.lengths.map(function (m) { return '<option value="' + m + '"' + (m === f.mins ? ' selected' : '') + '>' + m + ' minutes</option>'; }).join('') + '</select></div></div>' +
-      '<label class="sw"><span class="nm">Strict mode<small>Leaving Grove for more than a minute during a session wilts the plant. Off means you can switch apps freely.</small></span><input type="checkbox" data-focus-set="strict"' + (f.strict ? ' checked' : '') + ' data-key="f-strict"></label></section>';
+      '<label class="sw"><span class="nm">Strict mode<small>Leaving Grove for more than a minute during a session wilts the plant. Off means you can switch apps freely.</small></span><input type="checkbox" data-focus-set="strict"' + (f.strict ? ' checked' : '') + ' data-key="f-strict"></label><div class="btnrow" style="margin-top:10px"><button class="btn sm" data-act="opt-list" data-kind="lengths">Edit the times on offer</button><button class="btn sm" data-act="opt-list" data-kind="labels">Edit what you focus on</button></div></section>';
     return easy + trackers + treats + focus;
   };
-  LD.actions['tr-remove'] = function (d) { S.removeCustom('trackers', d.id); U().render(); };
-  LD.actions['treat-remove'] = function (d) { S.removeCustom('treats', d.id); U().render(); };
   var earlierSubmit = LD.onSubmit;
   LD.onSubmit = function (kind, form, text) {
     if (kind === 'add-tracker') {

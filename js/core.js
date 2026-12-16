@@ -27,11 +27,25 @@
   };
 
   LD.areaById = {}; C.areas.forEach(function (a) { LD.areaById[a.id] = a; });
+  C.ranks.forEach(function (r) { r.id = 'r' + r.level; });
+
+  /* ---------------- the owner's edits ----------------
+     Anything from config.js can be renamed, changed, reordered or deleted in the app (the ⋯ buttons, js/options.js).
+     The changes live in settings (edit, gone, orders, lists, xp) and S.apply() lays them over the config lists, so the
+     rest of the app just reads C.* and sees the result. Deleted things stay in the lists marked removed: their history counts. */
+  var EDIT_KINDS = ['areas', 'habits', 'chores', 'trackers', 'treats', 'meals', 'quests', 'groups', 'ranks', 'milestones', 'decor'], BASE = {};
+  var copy = function (o) { return JSON.parse(JSON.stringify(o)); };
+  var shallow = function (o) { var c = {}, k; for (k in o) c[k] = o[k]; return c; };
+  function keep(kind, list) { BASE[kind] = list.map(function (o) { return { o: o, was: shallow(o) }; }); }
+  EDIT_KINDS.forEach(function (k) { if (C[k]) keep(k, C[k]); });
+  var BASE_LIST = { plans: copy(C.workouts.plans), minimum: copy(C.workouts.minimum), swaps: copy(C.swaps), notes: copy(C.notes), labels: C.focus.labels.slice(), lengths: C.focus.lengths.slice(), xp: shallow(C.xp), questXP: C.questXP };
+  /* names go into pages in many places, so they never carry markup */
+  var plain = function (t) { return String(t == null ? '' : t).replace(/&/g, 'and').replace(/[<>"]/g, ''); };
   /* the key an exercise is saved under, made from its name */
   LD.exKey = function (name) { return String(name).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''); };
   var cfgHabit = {}; C.habits.forEach(function (h) { cfgHabit[h.id] = h; });
   var cfgTracker = {}; (C.trackers || []).forEach(function (t) { cfgTracker[t.id] = t; });
-  var UI_DEFAULTS = { sky: 'auto', season: 'auto', hemi: 'auto', falling: true, checkin: true, fx: true, lastNight: true, lastNightUntil: 15, suggestGoal: true, name: '' };
+  var UI_DEFAULTS = { sky: 'auto', season: 'auto', hemi: 'auto', falling: true, checkin: true, questCount: 2, dots: 'all', navEasy: true, navBank: true, navLevel: true, navGrove: true, navStats: true, fx: true, lastNight: true, lastNightUntil: 15, suggestGoal: true, name: '' };
 
   /* ---------------- store ---------------- */
   var KEY = 'grove.v1', REAL = 'grove.v1.real', SNAP = 'grove.v1.snap.';
@@ -43,12 +57,12 @@
     blank: function () {
       var s = {};
       for (var k in C.defaults) s[k] = C.defaults[k];
-      s.enabled = { areas: {}, habits: {}, chores: {}, trackers: {} };
+      s.enabled = { areas: {}, habits: {}, chores: {}, trackers: {}, quests: {} };
       s.every = {};                              // chore id -> days between
       s.plants = {};                             // section id -> plant id
       s.text = {};                               // habit or chore id -> renamed text
       s.xp = {};                                 // overrides for config xp values
-      s.custom = { habits: [], chores: [], meals: [], trackers: [], treats: [] };   // items added by the owner
+      s.custom = { habits: [], chores: [], meals: [], trackers: [], treats: [], areas: [], quests: [] };   // items added by the owner
       s.decor = {};                              // decoration id -> false when hidden
       s.days = {};                               // habit id -> weekdays it applies on (0 = Monday); absent means every day
       s.group = {};                              // habit id -> the card it was moved to (morning, day, evening)
@@ -59,6 +73,12 @@
       s.cost = {};                               // treat id -> the price the owner set
       s.chart = {};                              // tracker id -> chart type chosen on its page
       s.panels = {};                             // dashboard panel id -> false when hidden
+      s.edit = {};                               // 'kind:id' -> changed fields of something from config.js (null = field taken away)
+      s.gone = {};                               // 'kind:id' -> 1 when the owner deleted something from config.js
+      s.orders = {};                             // kind -> ids in the owner's order (habits use `order`)
+      s.lists = {};                              // the owner's own version of a list: plans, minimum, swaps, notes, labels, lengths
+      s.cards = {};                              // page -> { order, hide, fold, size, title, chart } for its cards
+      s.later = {};                              // chore id -> the date it was put off to
       s.focus = { mins: C.focus.mins, label: C.focus.labels[0], plant: 'sunflower', strict: false };
       s.ui = {};
       for (var u in UI_DEFAULTS) s.ui[u] = UI_DEFAULTS[u];
@@ -71,13 +91,15 @@
       if (!st || typeof st !== 'object') return b;
       var s = st.settings || {};
       for (var k in b.settings) if (s[k] === undefined) s[k] = b.settings[k];
-      ['areas', 'habits', 'chores', 'trackers'].forEach(function (k) { if (!s.enabled[k]) s.enabled[k] = {}; });
+      ['areas', 'habits', 'chores', 'trackers', 'quests'].forEach(function (k) { if (!s.enabled[k]) s.enabled[k] = {}; });
       for (var u in UI_DEFAULTS) if (s.ui[u] === undefined) s.ui[u] = UI_DEFAULTS[u];
       if (!s.custom.habits) s.custom.habits = [];
       if (!s.custom.chores) s.custom.chores = [];
       if (!s.custom.meals) s.custom.meals = [];
       if (!s.custom.trackers) s.custom.trackers = [];
       if (!s.custom.treats) s.custom.treats = [];
+      if (!s.custom.areas) s.custom.areas = [];
+      if (!s.custom.quests) s.custom.quests = [];
       for (var fk in b.settings.focus) if (s.focus[fk] === undefined) s.focus[fk] = b.settings.focus[fk];
       st.settings = s;
       st.days = st.days || {};
@@ -94,6 +116,7 @@
       var st = null;
       if (raw) { try { st = JSON.parse(raw); } catch (e) { st = null; } }
       S.state = S.normalise(st);
+      S.apply();
       S.resnap();
       S.snapshot();
       return S.state;
@@ -132,6 +155,7 @@
     /* Saves to this browser. Also notes which records changed since the last save, so sync knows what to send.
        Demo data is never marked, so it can never reach the synced sheet. */
     save: function () {
+      S.apply();
       if (!S.state.demo) {
         var rec = S.records(), now = Date.now(), changed = false;
         for (var id in rec) {
@@ -184,7 +208,7 @@
         else return;
         st._mod[r.id] = r.mod; delete st._dirty[r.id]; n++;
       });
-      if (n) { S.resnap(); S.persist(); }
+      if (n) { S.apply(); S.resnap(); S.persist(); }
       return n;
     },
 
@@ -200,8 +224,74 @@
       return false;
     },
 
+    /* lay the owner's edits over the config lists (see the note at the top) */
+    apply: function (st) {
+      var s = st || S.state.settings, L = s.lists || {};
+      if (!BASE.decor && LD.plants && LD.plants.decor) keep('decor', LD.plants.decor);
+      EDIT_KINDS.forEach(function (kind) {
+        (BASE[kind] || []).forEach(function (b) {
+          var o = b.o, k, e = s.edit[kind + ':' + b.was.id];
+          for (k in o) if (!(k in b.was)) delete o[k];
+          for (k in b.was) o[k] = b.was[k];
+          for (k in e) if (e[k] === null) delete o[k]; else o[k] = e[k];
+          if (s.gone[kind + ':' + b.was.id]) o.removed = true;
+          if (o.name) o.name = plain(o.name);
+        });
+      });
+      ['areas', 'quests'].forEach(function (kind) {   /* lists that mix the owner's own items in */
+        var own = (s.custom[kind] || []).map(function (x) { var c = shallow(x); c.custom = true; if (c.name != null) c.name = plain(c.name) || 'Section'; return c; });
+        var all = S.sorted(kind, BASE[kind].map(function (b) { return b.o; }).concat(own), s);
+        C[kind].length = 0; Array.prototype.push.apply(C[kind], all);
+      });
+      for (var id in LD.areaById) delete LD.areaById[id];
+      C.areas.forEach(function (a) { LD.areaById[a.id] = a; });
+      /* exercises keep a fixed key (k), so renaming one keeps its history. allPlans still has the deleted ones, for names in the log. */
+      var plans = copy(L.plans || BASE_LIST.plans);
+      plans.forEach(function (p) { p.exercises.forEach(function (x) { if (!x.k) x.k = LD.exKey(x.name); }); });
+      C.workouts.allPlans = plans;
+      C.workouts.plans = plans.filter(function (p) { return !p.removed; }).map(function (p) { var c = shallow(p); c.exercises = p.exercises.filter(function (x) { return !x.removed; }); return c; });
+      C.workouts.minimum = L.minimum || BASE_LIST.minimum;
+      C.swaps = L.swaps || BASE_LIST.swaps;
+      C.notes = shallow(BASE_LIST.notes); for (var n in (L.notes || {})) C.notes[n] = L.notes[n];
+      C.focus.labels = L.labels && L.labels.length ? L.labels : BASE_LIST.labels;
+      C.focus.lengths = L.lengths && L.lengths.length ? L.lengths : BASE_LIST.lengths;
+      for (var x in BASE_LIST.xp) C.xp[x] = s.xp[x] !== undefined ? s.xp[x] : BASE_LIST.xp[x];
+      C.questXP = s.xp.quest !== undefined ? s.xp.quest : BASE_LIST.questXP;
+    },
+    baseList: function (name) { return copy(BASE_LIST[name]); },
+    /* a list in the owner's order; anything new goes at the end */
+    sorted: function (kind, list, st) {
+      var ord = (st || S.state.settings).orders[kind];
+      if (!ord) return list;
+      return list.map(function (x, i) { var o = ord.indexOf(x.id); return { x: x, k: o < 0 ? 1e6 + i : o }; }).sort(function (a, b) { return a.k - b.k; }).map(function (r) { return r.x; });
+    },
+    setOrder: function (kind, ids) { if (kind === 'habits') S.state.settings.order = ids; else S.state.settings.orders[kind] = ids; S.save(); },
+    own: function (kind, id) { return (S.state.settings.custom[kind] || []).filter(function (x) { return x.id === id; })[0] || null; },
+    /* change fields of anything, from config.js or added by the owner. null takes a field away. */
+    edit: function (kind, id, change) {
+      var mine = S.own(kind, id), k;
+      if (mine) { for (k in change) if (change[k] === null) delete mine[k]; else mine[k] = change[k]; }
+      else {
+        var key = kind + ':' + id, e = S.state.settings.edit[key] || (S.state.settings.edit[key] = {});
+        for (k in change) e[k] = change[k];
+      }
+      S.save();
+    },
+    /* take something off every list. Its history and XP stay, and it can be restored from Settings. */
+    remove: function (kind, id) {
+      var mine = S.own(kind, id);
+      if (mine) mine.removed = true; else S.state.settings.gone[kind + ':' + id] = 1;
+      S.save();
+    },
+    restore: function (kind, id) {
+      var mine = S.own(kind, id);
+      if (mine) delete mine.removed; else delete S.state.settings.gone[kind + ':' + id];
+      S.save();
+    },
+
     /* on/off: settings override the config default */
     isOn: function (kind, item) {
+      if (item.removed) return false;
       var o = S.state.settings.enabled[kind][item.id];
       return o === undefined ? item.on !== false : !!o;
     },
@@ -212,7 +302,7 @@
        Removed custom items stay findable by id so their past XP still counts. */
     allHabits: function () {
       var st = S.state.settings, ord = st.order || [];
-      return C.habits.concat(st.custom.habits.filter(function (h) { return !h.removed; })).map(function (h, i) {
+      return C.habits.concat(st.custom.habits).filter(function (h) { return !h.removed; }).map(function (h, i) {
         var g = st.group[h.id], o = ord.indexOf(h.id), c = h, k;
         if (g && g !== h.group) { c = {}; for (k in h) c[k] = h[k]; c.group = g; }   /* moved to another card */
         return { h: c, k: o < 0 ? 1e6 + i : o };
@@ -240,23 +330,9 @@
       for (k in change) { if (change[k] == null) delete e[k]; else e[k] = change[k]; }
       S.save();
     },
-    /* put a habit on another card (morning, day, evening), or change which section a habit the owner added counts towards */
+    /* put a habit or tracker on another card (morning, day, evening) */
     setGroup: function (id, group) { S.state.settings.group[id] = group; S.save(); },
-    setArea: function (id, area) {
-      S.state.settings.custom.habits.forEach(function (h) { if (h.id === id) h.area = area; });
-      S.save();
-    },
-    /* move a habit one place up (-1) or down (1) within its card */
-    moveHabit: function (id, dir) {
-      var all = S.allHabits(), h = all.filter(function (x) { return x.id === id; })[0];
-      if (!h) return;
-      var peers = all.filter(function (x) { return x.group === h.group; }), other = peers[peers.indexOf(h) + dir];
-      if (!other) return;
-      var ids = all.map(function (x) { return x.id; }), a = ids.indexOf(id), b = ids.indexOf(other.id);
-      ids[a] = other.id; ids[b] = id;
-      S.state.settings.order = ids; S.save();
-    },
-    allChores: function () { return C.chores.concat(S.state.settings.custom.chores.filter(function (c) { return !c.removed; })); },
+    allChores: function () { return S.sorted('chores', C.chores.concat(S.state.settings.custom.chores).filter(function (c) { return !c.removed; })); },
     habit: function (id) {
       return cfgHabit[id] || S.state.settings.custom.habits.filter(function (h) { return h.id === id; })[0] || null;
     },
@@ -281,10 +357,6 @@
     },
     addChore: function (text, every, area) {
       S.state.settings.custom.chores.push({ id: 'u' + Date.now().toString(36), text: text, every: every, xp: 15, area: area || 'upkeep', firstDueIn: 0, custom: true });
-      S.save();
-    },
-    removeCustom: function (kind, id) {
-      S.state.settings.custom[kind].forEach(function (x) { if (x.id === id) x.removed = true; });
       S.save();
     },
     rename: function (id, text) {
@@ -323,12 +395,12 @@
     /* Where a chore stands on a given date. Nothing is ever "overdue": it is either ready or not yet. */
     choreStatus: function (ch, date) {
       var log = (S.state.chores[ch.id] || []).filter(function (d) { return d <= date; });
-      var doneToday = log.indexOf(date) >= 0;
+      var doneToday = log.indexOf(date) >= 0, put = S.state.settings.later[ch.id], wait = put && put > date ? D.diff(put, date) : 0;   /* put off for now */
       var last = log.length ? log[log.length - 1] : null;
       if (ch.weekday !== undefined) {
         var isDay = D.dow(date) === ch.weekday;
-        return { fixed: true, due: isDay && !doneToday, doneToday: doneToday, last: last,
-                 dueIn: isDay ? 0 : (ch.weekday - D.dow(date) + 7) % 7, pct: null };
+        return { fixed: true, due: isDay && !doneToday && !wait, doneToday: doneToday, last: last, wait: wait,
+                 dueIn: wait || (isDay ? 0 : (ch.weekday - D.dow(date) + 7) % 7), pct: null };
       }
       var every = S.every(ch);
       var prev = log.filter(function (d) { return d < date; }).pop() || null;
@@ -338,8 +410,8 @@
       if (doneToday) pct = 0;
       else if (prev) pct = Math.max(0, Math.min(1, D.diff(date, prev) / every));
       else pct = dueIn <= 0 ? 1 : Math.max(0, 1 - dueIn / Math.max(1, ch.firstDueIn || 1));
-      return { fixed: false, due: dueIn <= 0 && !doneToday, doneToday: doneToday, last: last,
-               dueIn: doneToday ? every : Math.max(0, dueIn), pct: pct, every: every };
+      return { fixed: false, due: dueIn <= 0 && !doneToday && !wait, doneToday: doneToday, last: last, wait: wait,
+               dueIn: doneToday ? every : Math.max(wait, dueIn), pct: pct, every: every };
     },
 
     addTask: function (date, text) {
@@ -352,7 +424,7 @@
     removeTask: function (date, i) { var t = S.day(date, true).tasks; if (t) { t.splice(i, 1); S.save(); } },
 
     /* ---------- trackers: a number for a day (day.vals[id]) ---------- */
-    allTrackers: function () { return (C.trackers || []).concat(S.state.settings.custom.trackers.filter(function (t) { return !t.removed; })); },
+    allTrackers: function () { return S.sorted('trackers', C.trackers.concat(S.state.settings.custom.trackers).filter(function (t) { return !t.removed; })); },
     tracker: function (id) { return cfgTracker[id] || S.state.settings.custom.trackers.filter(function (t) { return t.id === id; })[0] || null; },
     /* trackers that are switched on and whose section is on, optionally only one card's (morning, day, evening) */
     trackers: function (group) {
@@ -415,7 +487,7 @@
     },
     treats: function () {
       var s = S.state.settings;
-      return C.treats.concat(s.custom.treats.filter(function (t) { return !t.removed; })).map(function (t) {
+      return S.sorted('treats', C.treats.concat(s.custom.treats).filter(function (t) { return !t.removed; })).map(function (t) {
         return { id: t.id, text: s.text[t.id] || t.text, cost: s.cost[t.id] != null ? s.cost[t.id] : t.cost, custom: t.custom };
       });
     },
@@ -431,12 +503,13 @@
       if (!st || typeof st !== 'object' || !st.days) throw new Error('Not a Grove backup');
       S.state = S.normalise(st); S.save();
     },
-    reset: function () { S.state = S.blank(); S.resnap(); S.persist(); try { localStorage.removeItem(REAL); } catch (e) {} },
+    reset: function () { S.state = S.blank(); S.apply(); S.resnap(); S.persist(); try { localStorage.removeItem(REAL); } catch (e) {} },
 
     /* Demo data: 10 weeks of plausible history so the charts can be seen. Real data is set aside and restored. */
     loadDemo: function () {
       if (!S.state.demo) { try { localStorage.setItem(REAL, JSON.stringify(S.state)); } catch (e) {} }
-      var st = S.blank(), end = D.today(), n = 70, seed = 20261114;
+      var st = S.blank(); S.apply(st.settings);   /* the demo uses everything as it came */
+      var end = D.today(), n = 70, seed = 20261114;
       var rnd = function () { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff; };
       st.demo = true; st.startDate = D.add(end, -n); st.settings.stepGoal = 8000;
       var flip = 0;
@@ -461,7 +534,7 @@
               pl.exercises.forEach(function (e, ei) {
                 var set = { d: 1 };
                 if (!/bodyweight|^bar,|rope/.test(e.kit)) set.kg = Math.round((8 + ei * 4 + prog * 10 + rnd() * 2) * 2) / 2;
-                day.workout.sets[LD.exKey(e.name)] = set;
+                day.workout.sets[e.k] = set;
               });
             }
           }
@@ -510,7 +583,7 @@
       try { raw = localStorage.getItem(REAL); localStorage.removeItem(REAL); } catch (e) {}
       var st = null;
       if (raw) { try { st = JSON.parse(raw); } catch (e) {} }
-      S.state = S.normalise(st); S.resnap(); S.persist();
+      S.state = S.normalise(st); S.apply(); S.resnap(); S.persist();
     }
   };
 
@@ -539,7 +612,7 @@
       var out = {}, add = function (a, x) { if (x) out[a] = (out[a] || 0) + x; };
       var day = S.state.days[date];
       if (day) {
-        for (var id in (day.checks || {})) { var h = S.habit(id); if (h) add(h.area, h.xp || S.xp('tick')); }
+        for (var id in (day.checks || {})) { var h = S.habit(id); if (h) add(h.area, h.xp != null ? h.xp : S.xp('tick')); }
         add('move', G.stepsXP(day));
         if (day.workout) add('move', S.xp(day.workout.kind === 'full' ? 'workoutFull' : 'workoutMin'));
         (day.tasks || []).forEach(function (t) { if (t.d) add('tasks', C.xp.task); });
@@ -600,8 +673,10 @@
 
     /* which plan the next full session should be (they alternate) */
     nextPlan: function (date) {
-      var plans = C.workouts.plans, days = Object.keys(S.state.days).sort(), last = null;
-      days.forEach(function (d) { var w = S.state.days[d].workout; if (d < date && w && w.kind === 'full') last = w.plan; });
+      var plans = C.workouts.plans, days = Object.keys(S.state.days).sort(), last = null, when = null, want = S.state.settings.planNext;
+      days.forEach(function (d) { var w = S.state.days[d].workout; if (d < date && w && w.kind === 'full') { last = w.plan; when = d; } });
+      /* a session the owner asked for next wins until a full session has been logged */
+      if (want && date >= want.from && !(when && when >= want.from) && plans.some(function (p) { return p.id === want.id; })) return want.id;
       var i = -1;
       plans.forEach(function (p, k) { if (p.id === last) i = k; });
       return plans[(i + 1) % plans.length].id;

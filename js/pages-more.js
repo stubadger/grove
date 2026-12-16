@@ -23,8 +23,8 @@
     var tray = '<section class="card"><header><h3>' + U.icon('star') + ' In your grove</h3></header><p class="sub">Things you own. Tap one to hide it or bring it back. More are in the <a href="#/shop">shop</a>, paid for with banked XP.</p><div class="decorgrid">' +
       P.decor.map(function (d) {
         var locked = !S.owns(d.id), on = !locked && s.decor[d.id] !== false;
-        return '<button class="decor' + (locked ? ' locked' : on ? ' on' : '') + '"' + (locked ? ' disabled' : ' data-act="decor" data-id="' + d.id + '" aria-pressed="' + on + '"') + ' data-key="dc-' + d.id + '">' +
-          P.decorIcon(d.id, 52) + '<b>' + d.name + '</b><span>' + (locked ? 'In the shop' : on ? 'Showing' : 'Hidden') + '</span></button>';
+        return '<div class="decw"><button class="decor' + (locked ? ' locked' : on ? ' on' : '') + '"' + (locked ? ' disabled' : ' data-act="decor" data-id="' + d.id + '" aria-pressed="' + on + '"') + ' data-key="dc-' + d.id + '">' +
+          P.decorIcon(d.id, 52) + '<b>' + d.name + '</b><span>' + (locked ? 'In the shop' : on ? 'Showing' : 'Hidden') + '</span></button>' + LD.options.dots('decor', d.id, d.name) + '</div>';
       }).join('') + '</div></section>';
     var look = '<section class="card"><header><h3>' + U.icon('sun') + ' Season and sky</h3></header><div class="fields">' +
       '<div class="fld"><label for="g-season">Season</label><select id="g-season" data-ui="season" data-key="g-season">' +
@@ -51,16 +51,16 @@
   function questRow(q) {
     var a = LD.areaById[q.q.area];
     return '<div class="quest' + (q.done ? ' done' : '') + '"><div class="q1"><span class="dot" style="background:' + a.color + '" title="' + a.name + '"></span><b>' + esc(q.text) + '</b>' +
-      '<span class="count">' + (q.done ? 'Done · +' + C.questXP + ' XP' : Math.min(q.cur, q.target) + ' of ' + q.target) + '</span></div>' +
+      '<span class="count">' + (q.done ? 'Done · +' + C.questXP + ' XP' : Math.min(q.cur, q.target) + ' of ' + q.target) + '</span>' + LD.options.dots('quests', q.q.id, q.text) + '</div>' +
       '<div class="meter" role="img" aria-label="' + Math.min(q.cur, q.target) + ' of ' + q.target + '"><i style="width:' + Math.min(100, q.cur / q.target * 100).toFixed(0) + '%"></i></div></div>';
   }
   LD.more.questsCard = function () {
     var ws = thisWeek();
     Q.ensure(ws);
     var qs = Q.state(ws);
-    if (!qs.length) return '';
-    return '<section class="card"><header><h3>' + LD.ui.icon('peak') + ' This week’s quests</h3><a class="more" href="#/week">Week so far</a></header>' + qs.map(questRow).join('') +
-      '<p class="hint">Worth ' + C.questXP + ' XP each. Two new ones arrive every Monday, set by how last week went.</p></section>';
+    if (!qs.length) return S.state.settings.ui.questCount ? '<section class="card" data-card="quests"><header><h3>' + LD.ui.icon('peak') + ' This week’s quests</h3></header><p class="empty">No quests this week.</p></section>' : '';
+    return '<section class="card" data-card="quests"><header><h3>' + LD.ui.icon('peak') + ' This week’s quests</h3><a class="more" href="#/week">Week so far</a></header>' + qs.map(questRow).join('') +
+      '<p class="hint">Worth ' + C.questXP + ' XP each. New ones arrive every Monday, set by how last week went.</p></section>';
   };
   /* shown from Sunday afternoon to Tuesday, until the review has been opened */
   LD.more.recapBanner = function () {
@@ -107,7 +107,7 @@
           '<div class="meter" role="img" aria-label="' + LD.life.tasks(x.v || 0) + '"><i style="width:' + Math.round((x.v || 0) / topN * 100) + '%"></i></div><span class="val">' + (x.v == null ? '–' : x.v) + '</span></div>';
       }).join('') + '</div></section>';
 
-    var qs = Q.state(ws), quests = qs.length ? '<section class="card"><header><h3>' + U.icon('peak') + ' Quests</h3><span class="count">' + qs.filter(function (q) { return q.done; }).length + ' of ' + qs.length + ' done</span></header>' + qs.map(questRow).join('') + '</section>' : '';
+    var qs = Q.state(ws), quests = qs.length ? '<section class="card" data-card="quests"><header><h3>' + U.icon('peak') + ' Quests</h3><span class="count">' + qs.filter(function (q) { return q.done; }).length + ' of ' + qs.length + ' done</span></header>' + qs.map(questRow).join('') + '</section>' : '';
 
     var ins = LD.insights().filter(function (x) { return x.ready; })[0], pattern = ins ? insightCard(ins) : '';
 
@@ -121,7 +121,7 @@
             '<button class="btn sm ghost" data-act="checkin-skip" data-id="' + esc(x.id) + '" data-ws="' + ws + '">Not now</button></div></div>';
         }).join('') + '</div>' : '<p class="empty">Nothing needs changing. Your targets fit how the last two weeks went, so carry on as you are.</p>') + '</section>';
     }
-    var nextUp = finished && sel === 'this' ? '<section class="card"><header><h3>' + U.icon('sun') + ' Next week</h3></header><p class="empty">Two new quests arrive on Monday, set by how this week went. You can plan next week’s meals on the <a href="#/food">Food page</a>.</p></section>' : '';
+    var nextUp = finished && sel === 'this' ? '<section class="card"><header><h3>' + U.icon('sun') + ' Next week</h3></header><p class="empty">New quests arrive on Monday, set by how this week went. You can plan next week’s meals on the <a href="#/food">Food page</a>.</p></section>' : '';
     return LD.more.subnav('week') + head + tiles + '<div class="cards">' + sections + quests + pattern + nextUp + checkup + '</div>';
   };
   LD.actions['week-sel'] = function (d) { LD.ui.view.week = d.v; LD.ui.render(); };
@@ -175,9 +175,8 @@
     return '<section class="card span2"><header><h3>' + U.icon('book') + ' Meals</h3></header><p class="sub">Add a meal to this week and its ingredients go on the shopping list. Calories are rough estimates per serve.</p><div class="cards">' +
       M.all().map(function (m) {
         var on = M.planned(ws, m.id), meta = [m.tag, m.kcal ? 'about ' + m.kcal + ' kcal' : '', m.serves ? 'serves ' + m.serves : ''].filter(Boolean).join(' · ');
-        return '<div class="meal"><h4>' + esc(m.name) + '</h4><div class="meta">' + esc(meta) + '</div>' + (m.why ? '<p>' + esc(m.why) + '</p>' : '') +
-          '<div class="btnrow" style="margin-top:8px"><button class="btn sm' + (on ? ' on' : '') + '" aria-pressed="' + on + '" data-act="meal-toggle" data-id="' + m.id + '" data-key="mb-' + m.id + '">' + (on ? 'On this week’s plan' : 'Add to this week') + '</button>' +
-          (m.custom ? '<button class="btn sm ghost" data-act="meal-remove" data-id="' + m.id + '">Remove</button>' : '') + '</div>' +
+        return '<div class="meal"><h4 class="withdots"><span>' + esc(m.name) + '</span>' + LD.options.dots('meals', m.id, m.name) + '</h4><div class="meta">' + esc(meta) + '</div>' + (m.why ? '<p>' + esc(m.why) + '</p>' : '') +
+          '<div class="btnrow" style="margin-top:8px"><button class="btn sm' + (on ? ' on' : '') + '" aria-pressed="' + on + '" data-act="meal-toggle" data-id="' + m.id + '" data-key="mb-' + m.id + '">' + (on ? 'On this week’s plan' : 'Add to this week') + '</button></div>' +
           '<details><summary>Ingredients and method</summary><ul>' + (m.items || []).map(function (i) { return '<li>' + esc(i) + '</li>'; }).join('') + '</ul>' + (m.steps ? '<p>' + esc(m.steps) + '</p>' : '') + '</details></div>';
       }).join('') + '</div>' +
       '<details class="tview"><summary>Add your own meal</summary><form class="mealform" data-form="add-meal"><input type="text" name="t" maxlength="60" placeholder="Meal name" aria-label="Meal name" required>' +
@@ -193,9 +192,6 @@
   LD.actions['meal-toggle'] = function (d) { M.toggle(thisWeek(), d.id); LD.ui.render(); };
   LD.actions['shop-tick'] = function (d) { M.tick(thisWeek(), d.id); LD.ui.render(); };
   LD.actions['shop-copy'] = function () { LD.ui.copyText(M.text(thisWeek()), 'Shopping list copied'); };
-  LD.actions['meal-remove'] = function (d) {
-    if (confirm('Remove this meal from your list?')) { M.remove(d.id); LD.ui.render(); }
-  };
   /* ================= coming back, reminders, safety copies ================= */
   /* shown after a couple of days away: nothing was lost, and coming back is rewarded rather than punished */
   LD.more.welcomeBack = function (st) {
@@ -216,6 +212,10 @@
       chk('winddown', 'Screens down', 'At ' + U.fmtTime(U.shift(s.bed, -s.screensDownMin)) + ', ' + s.screensDownMin + ' minutes before bed.') +
       chk('evening', 'Evening check-in', 'For your steps and the evening list.') +
       '<div class="fields" style="margin-top:10px"><div class="fld"><label for="rm-at">Evening check-in time</label><input id="rm-at" type="time" data-remind="eveningAt" value="' + r.eveningAt + '" data-key="rm-at"></div></div>' +
+      (r.extra || []).map(function (x) {
+        return '<div class="sw"><span class="nm">' + esc(x.title) + '<small>Your own, at ' + U.fmtTime(x.at) + '</small></span>' + LD.options.dots('reminders', x.id, x.title, true) +
+          '<input type="checkbox" data-remind-own="' + x.id + '"' + (x.on !== false ? ' checked' : '') + ' aria-label="Include ' + esc(x.title) + '" data-key="rmo-' + x.id + '"></div>';
+      }).join('') + '<button class="addlink" data-act="opt-add" data-kind="reminders">+ Add your own reminder</button>' +
       '<div class="btnrow" style="margin-top:12px"><button class="btn primary" data-act="ics"' + (LD.reminders.list().length ? '' : ' disabled') + '>Download reminders file</button></div>' +
       '<p class="hint">Do this on your iPhone: open Grove there, press the button, open the file and choose Add All. Each reminder links back to Grove. If you change the times, download a new file and add it again.</p></section>';
   };
@@ -227,6 +227,7 @@
     LD.ui.toast('Reminders file downloaded');
   };
   LD.onChange = function (el, d) {
+    if (d.remindOwn !== undefined) { (S.state.settings.remind.extra || []).forEach(function (x) { if (x.id === d.remindOwn) x.on = el.checked; }); S.save(); LD.ui.render(); return true; }
     if (d.remind === undefined) return false;
     var r = S.state.settings.remind;
     if (el.type === 'checkbox') r[d.remind] = el.checked;

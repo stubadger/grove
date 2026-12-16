@@ -37,7 +37,7 @@
       return n;
     },
     eligible: function (q) {
-      if (!S.isOn('areas', LD.areaById[q.area])) return false;
+      if (!S.isOn('quests', q) || !LD.areaById[q.area] || !S.isOn('areas', LD.areaById[q.area])) return false;
       if (q.kind === 'habit') return S.habits().some(function (h) { return h.id === q.ref; });
       if (q.kind === 'chore') return S.chores().some(function (c) { return c.id === q.ref; });
       if (q.kind === 'chores') return S.chores().length > 0;
@@ -59,7 +59,25 @@
       var n = list.length, turn = function (x) { return (x.i + n - rot % n) % n; };
       var low = list.slice().sort(function (a, b) { return a.ratio - b.ratio || turn(a) - turn(b); })[0];
       var high = list.filter(function (x) { return x.q.area !== low.q.area; }).sort(function (a, b) { return b.ratio - a.ratio || turn(a) - turn(b); })[0];
-      return [low, high].filter(Boolean).map(function (x) { return { id: x.q.id, target: Q.target(x.q, x.prev) }; });
+      var out = [low, high].filter(Boolean), want = S.state.settings.ui.questCount;
+      list.slice().sort(function (a, b) { return a.ratio - b.ratio || turn(a) - turn(b); }).forEach(function (x) { if (out.length < want && out.indexOf(x) < 0) out.push(x); });
+      return out.slice(0, want).map(function (x) { return { id: x.q.id, target: Q.target(x.q, x.prev) }; });
+    },
+    /* a fair target for a quest the owner swaps in part-way through a week: never already met */
+    fresh: function (q, ws) {
+      var t = Q.target(q, Q.count(q, Q.dates(D.add(ws, -7)))), cur = Q.count(q, Q.dates(ws).filter(function (d) { return d <= D.today(); }));
+      return Math.max(t, cur + 1);
+    },
+    /* make this week match the number of quests asked for. Finished ones are never taken away. */
+    fit: function (ws) {
+      var w = S.week(ws, true), want = S.state.settings.ui.questCount, done = {};
+      w.quests = w.quests || [];
+      Q.state(ws).forEach(function (s) { if (s.done) done[s.q.id] = 1; });
+      for (var i = w.quests.length - 1; i >= 0 && w.quests.length > want; i--) if (!done[w.quests[i].id]) w.quests.splice(i, 1);
+      C.quests.filter(Q.eligible).forEach(function (q) {
+        if (w.quests.length < want && !w.quests.some(function (x) { return x.id === q.id; })) w.quests.push({ id: q.id, target: Q.fresh(q, ws) });
+      });
+      S.save();
     },
     /* make sure a week has its quests (called when the current week is first shown) */
     ensure: function (ws) {
@@ -146,7 +164,7 @@
       var v = dates.map(function (d) { return G.dayPct(d); }).filter(function (x) { return x != null; });
       return v.length >= 4 ? avg(v) : null;
     };
-    var s1 = score(w1), s0 = score(w0), off = C.areas.filter(function (a) { return !S.isOn('areas', a); });
+    var s1 = score(w1), s0 = score(w0), off = C.areas.filter(function (a) { return !a.removed && !S.isOn('areas', a); });
     if (s1 != null && s0 != null && s1 >= 0.75 && s0 >= 0.75 && off.length) out.push({ id: 'more', title: 'Room for more',
       text: 'You did about ' + Math.round(s1 * 100) + '% of your list two weeks running. ' + off.map(function (a) { return a.name; }).join(', ') + (off.length > 1 ? ' are' : ' is') + ' waiting in Settings if you want to add something.',
       label: 'Open Settings', href: '#/settings' });
@@ -213,6 +231,7 @@
       if (r.morning) out.push({ id: 'morning', at: s.wake, title: 'Grove: morning check-in', note: 'Open Grove and tick your morning list.' });
       if (r.winddown) out.push({ id: 'winddown', at: U.shift(s.bed, -s.screensDownMin), title: 'Grove: screens down', note: 'Wind-down time. Bed at ' + U.fmtTime(s.bed) + '.' });
       if (r.evening) out.push({ id: 'evening', at: r.eveningAt, title: 'Grove: evening check-in', note: 'Enter your steps and tick the evening list.' });
+      (r.extra || []).forEach(function (x) { if (x.on !== false) out.push({ id: x.id, at: x.at, title: x.title, note: 'Open Grove.' }); });   /* the owner's own */
       return out;
     },
     ics: function () {
@@ -233,7 +252,7 @@
 
   /* ================= meal planner ================= */
   var M = LD.meals = {
-    all: function () { return C.meals.concat(S.state.settings.custom.meals.filter(function (m) { return !m.removed; })); },
+    all: function () { return S.sorted('meals', C.meals.concat(S.state.settings.custom.meals).filter(function (m) { return !m.removed; })); },
     get: function (id) { return M.all().filter(function (m) { return m.id === id; })[0]; },
     plan: function (ws) { return (S.week(ws).meals || []).map(M.get).filter(Boolean); },
     planned: function (ws, id) { return (S.week(ws).meals || []).indexOf(id) >= 0; },
@@ -268,9 +287,12 @@
       S.state.settings.custom.meals.push({ id: 'm' + Date.now().toString(36), name: name, items: items, steps: steps, tag: 'Yours', custom: true });
       S.save();
     },
-    remove: function (id) {
-      S.state.settings.custom.meals.forEach(function (m) { if (m.id === id) m.removed = true; });
-      S.save();
+    /* new ingredients. Anything already ticked off this week's list stays ticked if it is still there. */
+    setItems: function (id, items) {
+      var w = S.week(D.weekStart(D.today())), m = M.get(id), got = {};
+      (m.items || []).forEach(function (t, i) { if (w.shop && w.shop[id + ':' + i]) { got[t] = 1; delete w.shop[id + ':' + i]; } });
+      items.forEach(function (t, i) { if (got[t]) w.shop[id + ':' + i] = 1; });
+      S.edit('meals', id, { items: items });
     }
   };
 })();

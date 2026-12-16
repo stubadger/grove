@@ -63,7 +63,6 @@
   }
 
   /* ================= workout log ================= */
-  var exKey = LD.exKey;
   function lastKg(key, before) {
     var days = Object.keys(S.state.days).sort().reverse();
     for (var i = 0; i < days.length; i++) {
@@ -75,15 +74,15 @@
   LD.more.workoutCard = function () {
     var U = LD.ui, today = D.today(), w = S.day(today).workout, planId = w && w.kind === 'full' ? w.plan : G.nextPlan(today);
     var plan = C.workouts.plans.filter(function (p) { return p.id === planId; })[0] || C.workouts.plans[0], sets = (w && w.sets) || {};
-    var done = plan.exercises.filter(function (e) { return (sets[exKey(e.name)] || {}).d; }).length;
-    return '<section class="card span2' + (done === plan.exercises.length ? ' complete' : '') + '"><header><h3>' + U.icon('pulse') + ' Today’s session: ' + esc(plan.name) + '</h3><span class="count">' + done + '/' + plan.exercises.length + '</span></header>' +
+    var done = plan.exercises.filter(function (e) { return (sets[e.k] || {}).d; }).length;
+    return '<section class="card span2' + (done && done === plan.exercises.length ? ' complete' : '') + '" data-card="session" data-item="plans:' + plan.id + '"><header><h3>' + U.icon('pulse') + ' Today’s session: ' + esc(plan.name) + '</h3><span class="count">' + done + '/' + plan.exercises.length + '</span></header>' +
       '<p class="sub">Tick each exercise as you finish it; ticking any of them logs the session. The weight is optional, and the Strength charts further down are drawn from it.</p><div class="exgrid">' +
       plan.exercises.map(function (e) {
-        var k = exKey(e.name), st = sets[k] || {}, prev = lastKg(k, today);
+        var k = e.k, st = sets[k] || {}, prev = lastKg(k, today);
         return '<div class="exrow"><button class="tick small' + (st.d ? ' on' : '') + '" role="checkbox" aria-checked="' + !!st.d + '" data-act="ex" data-id="' + k + '" data-key="ex-' + k + '"><span class="box">' + U.icon('check') + '</span>' +
           '<span class="lbl">' + esc(e.name) + ' <small>' + esc(e.sets) + '</small></span></button>' +
-          '<label class="kg"><input type="number" inputmode="decimal" min="0" max="500" step="0.5" value="' + (st.kg || '') + '" placeholder="' + (prev ? 'last ' + prev : 'weight') + '" data-kg="' + k + '" aria-label="Weight in kilograms for ' + esc(e.name) + '" data-key="kg-' + k + '"><span>kg</span></label></div>';
-      }).join('') + '</div></section>';
+          '<label class="kg"><input type="number" inputmode="decimal" min="0" max="500" step="0.5" value="' + (st.kg || '') + '" placeholder="' + (prev ? 'last ' + prev : 'weight') + '" data-kg="' + k + '" aria-label="Weight in kilograms for ' + esc(e.name) + '" data-key="kg-' + k + '"><span>kg</span></label>' + LD.options.dots('exercises', k, e.name) + '</div>';
+      }).join('') + '</div><button class="addlink" data-act="opt-add" data-kind="exercises" data-id="' + plan.id + '">+ Add an exercise</button></section>';
   };
   LD.actions.ex = function (d, e) {
     var today = D.today(), w = S.day(today).workout, on = w && w.sets && w.sets[d.id] && w.sets[d.id].d;
@@ -99,7 +98,7 @@
   };
   function strengthCard(color) {
     var U = LD.ui, names = {}, map = {}, rows = [];
-    C.workouts.plans.forEach(function (p) { p.exercises.forEach(function (e) { names[exKey(e.name)] = e.name; }); });
+    C.workouts.allPlans.forEach(function (p) { p.exercises.forEach(function (e) { if (!names[e.k] || !e.removed) names[e.k] = e.name; }); });
     Object.keys(S.state.days).sort().forEach(function (d) {
       var w = S.state.days[d].workout;
       if (!w || !w.sets) return;
