@@ -497,7 +497,7 @@
     return out;
   }
   var EXTRA = {
-    movement: function () { return fields(F({ label: 'Daily step goal', type: 'number', min: 1000, max: 30000, step: 100, value: set().stepGoal, set: function (v) { set().stepGoal = Math.round(v); } }), F({ label: 'Workouts per week', type: 'number', min: 1, max: 7, value: set().workoutsPerWeek, set: function (v) { set().workoutsPerWeek = Math.round(v); } })) + btns(B('Edit the sessions', function () { open(function () { return { title: 'Training sessions', html: C.workouts.plans.map(function (p) { return link('plans', p.id, p.name); }).join('') + link('minimum', 'min', C.workouts.minimum.name) + btns(B('+ Session', function () { ADD.plans(); })) }; }); })); },
+    movement: function () { return fields(F({ label: 'Daily step goal', type: 'number', min: 1000, max: 30000, step: 100, value: set().stepGoal, set: function (v) { set().stepGoal = Math.round(v); } })); },
     'your-night': function () { var s = set(); return fields(F({ label: 'Wake time', type: 'time', value: s.wake, set: function (v) { s.wake = v; } }), F({ label: 'Bedtime', type: 'time', value: s.bed, set: function (v) { s.bed = v; } }), F({ label: 'Screens down, minutes before bed', type: 'number', max: 180, value: s.screensDownMin, set: function (v) { s.screensDownMin = Math.round(v); } })); },
     'last-night': function () { return fields(F({ label: 'Shows until', type: 'select', value: String(set().ui.lastNightUntil), opts: hours(6, 23), set: function (v) { set().ui.lastNightUntil = +v; } })) + hint('To choose which habits it asks about, open a habit and use “Ask again the next morning”.'); },
     focus: function () { var f = set().focus; return F({ label: 'Strict mode', type: 'switch', value: f.strict, set: function (v) { f.strict = v; }, note: 'Leaving Grove for more than a minute wilts the plant.' }) + btns(B('Edit the times', function () { open(function () { return listPanel('lengths'); }); }), B('Edit what you focus on', function () { open(function () { return listPanel('labels'); }); })); },
@@ -509,7 +509,7 @@
   O.layout = function (root, route) {
     route = LD.pageKey(route);
     page = route.split('/')[0] === 'settings' ? 'settings' : route === '' || !(LD.pages[route] || LD.areaById[route] || route === 'journey') ? 'home' : route;
-    info = { blocks: [] };
+    info = { blocks: [] }; root.classList.toggle('moving', O.moving);
     var c = conf(), used = {}, hidden = 0, keyOf = function (k) { used[k] = (used[k] || 0) + 1; return used[k] > 1 ? k + '-' + used[k] : k; };
     var act = function (box2, kids, kind) {   /* kids: [{el, key, title}] in the order the page drew them */
       var natural = kids.map(function (x) { return x.key; }), by = {}; kids.forEach(function (x) { by[x.key] = x; });
@@ -529,6 +529,10 @@
         var own = is('title', key);
         if (own) { var at = h.querySelector('a') || h, t = Array.prototype.filter.call(at.childNodes, function (n) { return n.nodeType === 3 && n.textContent.trim(); })[0]; if (t) t.textContent = ' ' + own; title = own; }
         el.dataset.ck = key; kids.push({ el: el, key: key, title: title });
+        if (O.moving) {   /* its contents sleep while cards are being moved */
+          Array.prototype.forEach.call(el.children, function (x) { x.inert = true; }); el.classList.toggle('picked', sel === key); el.classList.remove('now');
+          el.insertAdjacentHTML('beforeend', '<button type="button" class="grab" data-key="grab-' + esc(key) + '" aria-pressed="' + (sel === key) + '" aria-label="Move ' + esc(title) + '. Arrow keys move it, Enter picks it to swap.">' + U().icon('grip') + '</button>');
+        }
         var size = is('size', key); if (size) el.classList.toggle('span2', size === 'wide');
         var folded = is('fold', key); if (folded) el.classList.add('folded');
         h.parentNode.insertAdjacentHTML('beforeend', (folded ? '<button type="button" class="btn sm ghost unfold" data-act="opt-unfold" data-id="' + esc(key) + '" aria-expanded="false">Open</button>' : '') + O.dots('card', key, title + ' card'));
@@ -546,7 +550,13 @@
     });
     var life = root.querySelector('.lifegrid');
     if (life) { info.life = true; if (is('hide', 'life-tiles')) { hidden++; var lt = life.previousElementSibling; life.remove(); if (lt && lt.classList.contains('section-title')) lt.remove(); } }
-    if (info.blocks.length) root.insertAdjacentHTML('beforeend', '<div class="pagefoot"><button type="button" class="btn sm ghost" data-act="opt-page" data-kind="page">' + U().icon('sliders') + ' Arrange this page</button>' + (hidden ? '<span class="count">' + hidden + ' hidden</span>' : '') + '</div>');
+    var can = info.blocks.some(function (b) { return b.kind === 'cards' && b.items.filter(function (x) { return page === 'settings' || !is('hide', x.id); }).length > 1; });
+    var mv = '<button type="button" class="btn sm ghost" data-act="opt-move">' + U().icon('move') + ' Move cards</button>', first = root.querySelector('.cards');
+    if (O.moving && can) {
+      root.insertAdjacentHTML('afterbegin', '<div class="movebar" role="region" aria-label="Moving cards"><p><b>' + (sel && title(sel) ? 'Now tap a card to swap with ' + esc(title(sel)) : 'Move your cards') + '</b><span>' + (sel ? 'Or tap it again to let go.' : 'Drag a card by its handle, or tap two to swap them.') + '</span></p><button type="button" class="btn sm" data-act="opt-page">Show or hide</button><button type="button" class="btn sm primary" data-act="opt-moved">Done</button></div>');
+    } else if (page === 'home' && can && first) first.insertAdjacentHTML('beforebegin', '<div class="movetop">' + mv + '</div>');
+    if (info.blocks.length && !O.moving) root.insertAdjacentHTML('beforeend', '<div class="pagefoot">' + (can ? mv : '') + '<button type="button" class="btn sm ghost" data-act="opt-page" data-kind="page">' + U().icon('sliders') + ' Arrange this page</button>' + (hidden ? '<span class="count">' + hidden + ' hidden</span>' : '') + '</div>');
+
   };
   LD.actions['opt-unfold'] = function (d) { put('fold', d.id, null); S.save(); U().render(); };
   function saveOrder(block, id, how, other) {
@@ -556,7 +566,92 @@
   }
   function blockOf(key) { return info.blocks.filter(function (b) { return ids(b.items).indexOf(key) >= 0; })[0]; }
 
+  /* ---- Move cards: drag one by its handle, tap two to swap, or use the arrow keys on a handle ---- */
+  var sel = null, drag = null, eat = false;
+  O.moving = false;
+  var title = function (key) { var b = blockOf(key), x = b && one(b.items, key); return x ? x.name : ''; };
+  O.stopMoving = function () { O.moving = false; sel = null; if (drag) drop(); };
+  LD.actions['opt-move'] = function () {
+    O.forget(); O.moving = true; sel = null; U().render();
+    var bar = document.querySelector('.movebar'), c = document.querySelector('.moving .cards'); if (!bar) return O.stopMoving();
+    window.scrollTo(0, Math.max(0, c.getBoundingClientRect().top + window.pageYOffset - bar.offsetHeight - 70));
+  };
+  LD.actions['opt-moved'] = function () { O.stopMoving(); U().render(); window.scrollTo(0, 0); };
+  /* put the visible cards of one group in a new order; hidden ones keep their places */
+  function reorder(b, make, say) {
+    var vis = ids(b.items).filter(function (k) { return page === 'settings' || !is('hide', k); }), want = make(vis.slice()), i = 0;
+    if (want.join() === vis.join()) return false;
+    var all = info.blocks.reduce(function (a, x) { return a.concat(ids(x.items).map(function (k) { return x === b && vis.indexOf(k) >= 0 ? want[i++] : k; })); }, []);
+    change(say, function () { conf(true).order = merge(all, conf().order || []); });
+    return true;
+  }
+  function choose(key) {
+    var was = sel, b = blockOf(key); sel = null;
+    if (!was) sel = key;
+    else if (was !== key) {
+      if (blockOf(was) !== b) { U().toast('Those two are in different parts of the page, so they cannot swap.'); sel = was; }
+      else if (reorder(b, function (v) { var i = v.indexOf(was), j = v.indexOf(key); v[i] = key; v[j] = was; return v; }, title(was) + ' and ' + title(key) + ' swapped')) return;
+    }
+    U().render();
+  }
+  function over2(x, y) {   /* the card under the pointer, and which half */
+    var el = document.elementFromPoint(x, y), c = el && el.closest('.moving [data-ck]'); if (!c || c.dataset.ck === drag.key || blockOf(c.dataset.ck) !== drag.b) return null;
+    var q = c.getBoundingClientRect(); return { el: c, key: c.dataset.ck, after: y > q.top + q.height / 2 };
+  }
+  function mark(t) {
+    if (drag.t) drag.t.el.classList.remove('before', 'after');
+    drag.t = t; if (t) t.el.classList.add(t.after ? 'after' : 'before');
+  }
+  function drop() { var d = drag; drag = null; if (!d) return; if (d.t) d.t.el.classList.remove('before', 'after'); if (d.el) d.el.classList.remove('lifted'); if (d.chip) d.chip.remove(); document.body.classList.remove('dragging'); }
+  document.addEventListener('pointerdown', function (e) {
+    eat = false;
+    if (!O.moving || e.button || drag || !e.target.closest) return;
+    var c = e.target.closest('.moving [data-ck]'); if (!c || (e.pointerType !== 'mouse' && !e.target.closest('.grab'))) return;   /* a finger anywhere else scrolls */
+    drag = { id: e.pointerId, key: c.dataset.ck, el: c, b: blockOf(c.dataset.ck), x: e.clientX, y: e.clientY, on: false };
+    if (e.pointerType === 'mouse') e.preventDefault();
+  });
+  document.addEventListener('pointermove', function (e) {
+    if (!drag || e.pointerId !== drag.id) return;
+    if (!drag.el.isConnected) return drop();   /* the page was redrawn underneath */
+    if (!drag.on) {
+      if (Math.abs(e.clientX - drag.x) + Math.abs(e.clientY - drag.y) < 7) return;
+      drag.on = true; sel = null; drag.el.classList.remove('picked'); drag.el.classList.add('lifted'); document.body.classList.add('dragging');
+      drag.chip = document.createElement('div'); drag.chip.className = 'dragchip'; drag.chip.textContent = title(drag.key); document.body.appendChild(drag.chip);
+      requestAnimationFrame(roll);
+    }
+    drag.x = e.clientX; drag.y = e.clientY;
+    drag.chip.style.transform = 'translate(' + Math.min(window.innerWidth - drag.chip.offsetWidth - 8, Math.max(8, drag.x - drag.chip.offsetWidth / 2)) + 'px,' + (drag.y - 52) + 'px)';
+    mark(over2(drag.x, drag.y));
+  });
+  function roll() {   /* near the top or bottom of the screen the page scrolls along */
+    if (!drag || !drag.on) return;
+    var h = window.innerHeight, v = drag.y < 130 ? drag.y - 130 : drag.y > h - 90 ? drag.y - h + 90 : 0;
+    if (v) { window.scrollBy(0, Math.max(-14, Math.min(14, v / 5))); mark(over2(drag.x, drag.y)); }
+    requestAnimationFrame(roll);
+  }
+  document.addEventListener('pointerup', function (e) {
+    if (!drag || e.pointerId !== drag.id) return;
+    var d = drag, t = d.t; drop(); if (!d.on) return;
+    eat = true; setTimeout(function () { eat = false; }, 60);   /* the click that follows a drag is not a tap */
+    if (t) reorder(d.b, function (v) { v.splice(v.indexOf(d.key), 1); v.splice(v.indexOf(t.key) + (t.after ? 1 : 0), 0, d.key); return v; }, title(d.key) + ' moved');
+  });
+  document.addEventListener('pointercancel', drop);
+  document.addEventListener('click', function (e) {
+    if (!O.moving) return;
+    var c = e.target.closest('.moving [data-ck]'); if (!c) return;
+    e.preventDefault(); e.stopPropagation(); if (eat) { eat = false; return; }
+    choose(c.dataset.ck);
+  }, true);
+  document.addEventListener('keydown', function (e) {
+    if (!O.moving || box) return;
+    if (e.key === 'Escape') { e.preventDefault(); if (drag) return drop(); if (sel) { sel = null; return U().render(); } return LD.actions['opt-moved'](); }
+    var g = e.target.closest && e.target.closest('.grab'), by = { ArrowUp: -1, ArrowLeft: -1, ArrowDown: 1, ArrowRight: 1 }[e.key]; if (!g || !by) return;
+    e.preventDefault(); var key = g.closest('[data-ck]').dataset.ck;
+    reorder(blockOf(key), function (v) { var i = v.indexOf(key), j = Math.max(0, Math.min(v.length - 1, i + by)); v.splice(i, 1); v.splice(j, 0, key); return v; }, title(key) + ' moved');
+  });
+
   function cardPanel(key) {
+
     var b = blockOf(key), el = document.querySelector('.card[data-ck="' + key + '"]'), it = b && one(b.items, key), hid = is('hide', key); if (!b) return null;
     var item = el && el.dataset.item ? el.dataset.item.split(':') : null, look = is('chart', key) || {}, ch = seen[page + '/' + key], inside = [], had = {};
     if (el) Array.prototype.forEach.call(el.querySelectorAll('.dots'), function (x) { var d = x.dataset, k = d.kind + d.id; if (d.kind !== 'card' && d.kind !== 'list' && !had[k]) { had[k] = 1; inside.push(d); } });

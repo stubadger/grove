@@ -295,7 +295,7 @@
   LD.actions['gym-addset'] = function (d) { lv.ex[+d.i].s.push({}); keep(); paint(); };
   LD.actions['gym-addex'] = function () { picker({ title: 'Add exercises', have: lv.ex.map(function (e) { return e.k; }), done: function (list) { list.forEach(function (k) { var p = lastTime(k, lv.date); lv.ex.push(entryFor(k, p ? p.s.length : 3)); }); keep(); U().render(); } }); };
   function twice(key, fn) { if (arm === key) { arm = null; fn(); return; } arm = key; paint(); setTimeout(function () { if (arm === key) { arm = null; if (lv) paint(); } }, 5000); }
-  LD.actions['gym-discard'] = function () { twice('discard', function () { var e = lv.edit; end(); U().render(); U().toast(e ? 'Left as it was' : 'Workout thrown away. Nothing was logged.'); }); };
+  LD.actions['gym-discard'] = function () { if (lv) twice('discard', function () { var e = lv.edit; end(); U().render(); U().toast(e ? 'Left as it was' : 'Workout thrown away. Nothing was logged.'); }); };
   function end() { lv = null; keep(); if (awake) try { awake.release(); } catch (e) {} bar(); }
   /* typing in a set: kept as you type, tidied when you leave the box, and nothing on the page moves */
   document.addEventListener('input', function (e) {
@@ -577,7 +577,7 @@
         } }), F({ label: 'Note', type: 'area', full: true, blank: true, rows: 2, value: w.note, set: function (v) { if (v) w.note = v; else delete w.note; } })) +
       K.btns(Btn('Delete', function () { K.change('Workout deleted', function () { delete S.state.days[date].workout; }); O.close(true); }, 'danger')) };
   };
-  K.EXTRA.movement = (function (was) { return function () { return was().replace('Edit the sessions', 'Edit my workouts'); }; })(K.EXTRA.movement);
+  K.EXTRA.workouts = function () { var s = S.state.settings; return fields(F({ label: 'Workouts per week', type: 'number', min: 1, max: 7, value: s.workoutsPerWeek, set: function (v) { s.workoutsPerWeek = Math.round(v); } })) + K.btns(Btn('Edit my workouts', function () { K.open(function () { return { title: 'My workouts', html: C.workouts.plans.map(function (p) { return K.link('plans', p.id, p.name); }).join('') + K.link('minimum', 'min', C.workouts.minimum.name) + K.btns(Btn('+ Make a workout', function () { K.ADD.plans(); })) }; }); })); };
   K.EXTRA.body = function () { return K.hint('A main muscle counts a full set and a helping muscle counts half. Warm-ups are left out. The shading is for a week: 1 to 2 sets is the first colour, 10 or more is the brightest.'); };
 
   /* ================= the muscle picture ================= */
@@ -779,7 +779,22 @@
     var h = hist().filter(function (x) { return x.d === date; })[0];
     return '<div class="wodone"><span class="box">' + U().icon('check') + '</span><div><b>' + esc(h.name) + '</b><small>' + facts(h) + '</small></div><a class="btn sm ghost" href="#/gym/history">See it</a></div>';
   };
+  /* the Workouts card on the dashboard: start one, see the week, or log one with a tap */
+  Y.homeCard = function (date, isToday, week) {
+    var s = S.state.settings, w = S.day(date).workout, kind = w ? w.kind : null, n = week.filter(function (d) { return S.day(d).workout; }).length, pips = '', running = lv && !lv.edit;
+    for (var i = 0; i < Math.max(s.workoutsPerWeek, n); i++) pips += '<i' + (i < n ? ' class="on"' : '') + '></i>';
+    var mus = muscles(exOf(since(7))), fill = function (m) { return B.ramp[lvl(mus[m] || 0, '7')]; };
+    var one = function (k, yes, no) { return '<button class="btn ghost sm' + (kind === k ? ' on' : '') + '" aria-pressed="' + (kind === k) + '" data-act="workout" data-kind="' + k + '" data-date="' + date + '" data-key="wo-' + k + '">' + (kind === k ? yes : no) + '</button>'; };
+    var p = K.one(C.workouts.plans, G.nextPlan(date));
+    return '<section class="card" data-card="workouts"><header><h3><a class="hlink" href="#/gym">' + U().icon('gym') + ' Workouts<span class="chev">›</span></a></h3></header>' +
+      '<div class="homegym"><div><div class="worow"><span class="pips">' + pips + '</span></div><p class="hg1">' + n + ' of ' + s.workoutsPerWeek + ' this week</p>' +
+      '<p class="sub">' + (running ? 'You have one running now.' : w && w.log ? 'Done for ' + (isToday ? 'today' : 'this day') + '. Nice work.' : p.exercises.length ? (isToday ? 'Next up: ' : '') + p.exercises.slice(0, 5).map(function (e) { return esc(e.name); }).join(', ') + '.' : 'Next up: ' + esc(p.name) + '.') + '</p></div>' +
+      '<a class="exbody" href="#/gym" aria-label="Muscles worked in the last 7 days">' + B.svg('front', { fill: fill }) + B.svg('back', { fill: fill }) + '</a></div>' +
+      (w && w.log ? (running ? Y.startRow() : '') + Y.doneLine(date) : (isToday ? Y.startRow() : '') + '<div class="btnrow">' + one('full', 'Full session logged', 'Log a full one') + one('min', '10 minutes logged', 'Log 10 minutes') + '</div>' +
+        '<p class="hint">' + (kind ? 'Tap again to undo.' : 'Already done one? Log it with one tap. A short one still counts.') + '</p>') + '</section>';
+  };
   Y.moveCard = function () {
+
     var x = exOf(since(7)), mus = muscles(x), fill = function (m) { return B.ramp[lvl(mus[m] || 0, '7')]; }, done = S.day(D.today()).workout;
     return '<section class="card span2" data-card="session"><header><h3><a class="hlink" href="#/gym">' + U().icon('gym') + ' Workouts<span class="chev">›</span></a></h3></header><div class="mvgym"><div><p class="sub">Sets, weights, timers, muscles and graphs have their own page.</p>' + (done && done.log ? Y.doneLine(D.today()) : Y.startRow()) + '<div class="btnrow"><a class="btn ghost" href="#/gym">Open Workouts</a></div></div><div class="exbody" role="img" aria-label="Muscles worked in the last 7 days">' + B.svg('front', { fill: fill }) + B.svg('back', { fill: fill }) + '</div></div></section>';
   };

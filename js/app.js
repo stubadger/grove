@@ -19,6 +19,8 @@
     apple: 'M12 8c-3-2.5-7-.5-7 4.5 0 4 2.5 7.5 5 7.5 1 0 1.4-.5 2-.5s1 .5 2 .5c2.5 0 5-3.5 5-7.5 0-5-4-7-7-4.5zM12 8c0-2 1-3.5 3-4',
     home: 'M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z',
     peak: 'M3 20l6-12 4 7 2-3 6 8z',
+    move: 'M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3',
+    grip: 'M5 8h14M5 12h14M5 16h14',
     sliders: 'M4 7h9M17 7h3M4 17h3M11 17h9M15 4v6M9 14v6',
     book: 'M5 5a2 2 0 0 1 2-2h12v15H7a2 2 0 0 0-2 2zM5 20a2 2 0 0 0 2 2h12',
     star: 'M12 3l2.7 5.6 6.1.8-4.5 4.2 1.1 6-5.4-3-5.4 3 1.1-6L3.2 9.4l6.1-.8z',
@@ -149,17 +151,10 @@
   }
   function moveCard(date, isToday) {
     var s = S.state.settings, day = S.day(date), goal = day.steps ? G.goalFor(day) : s.stepGoal, a = LD.areaById.move;
-    var sessions = weekDays(date).filter(function (d) { return S.day(d).workout; }).length, pips = '';
-    for (var i = 0; i < Math.max(s.workoutsPerWeek, sessions); i++) pips += '<i' + (i < sessions ? ' class="on"' : '') + '></i>';
-    var kind = day.workout ? day.workout.kind : null;
     return '<section class="card"><header><h3>' + icon('pulse') + ' Movement</h3><a class="more" href="#/move">Details</a></header>' +
       '<div class="steps">' + CH.ring(104, day.steps ? day.steps / goal : 0, a.color, day.steps ? num(day.steps) : '–', 'of ' + num(goal)) +
       '<div class="stepsin"><label for="steps">Steps ' + (isToday ? 'today' : 'that day') + '</label><input id="steps" data-steps type="number" inputmode="numeric" min="0" max="99999" value="' + (day.steps || '') +
-      '" placeholder="From your watch" data-date="' + date + '" data-key="steps"><p class="hint">Type the number from your Garmin, then press Enter.</p></div></div>' +
-      '<div class="wo"><div class="worow"><span class="lab">Workouts</span><span class="pips">' + pips + '</span><span class="count">' + sessions + '/' + s.workoutsPerWeek + ' this week</span></div>' +
-      (day.workout && day.workout.log ? LD.gym.doneLine(date) : (isToday ? LD.gym.startRow() : '') + '<div class="btnrow"><button class="btn ghost sm' + (kind === 'full' ? ' on' : '') + '" aria-pressed="' + (kind === 'full') + '" data-act="workout" data-kind="full" data-date="' + date + '" data-key="wo-full">' + (kind === 'full' ? 'Full session logged' : 'Log a full one') + '</button>' +
-      '<button class="btn ghost sm' + (kind === 'min' ? ' on' : '') + '" aria-pressed="' + (kind === 'min') + '" data-act="workout" data-kind="min" data-date="' + date + '" data-key="wo-min">' + (kind === 'min' ? '10 minutes logged' : 'Log 10 minutes') + '</button></div>' +
-      '<p class="hint">' + (kind ? 'Tap again to undo.' : 'Already done one? Log it with one tap. A short one still counts.') + '</p>') + '</div></section>';
+      '" placeholder="From your watch" data-date="' + date + '" data-key="steps"><p class="hint">Type the number from your Garmin, then press Enter.</p></div></div></section>';
   }
   function choreTick(c, date, stt) {
     var a = LD.areaById[c.area || 'upkeep'];
@@ -223,7 +218,7 @@
     var prev = 0, cards = '', study = S.isOn('areas', LD.areaById.study);
     C.groups.forEach(function (g) {
       var now = isToday && hr >= prev && hr < g.until; prev = g.until;
-      if (g.id === 'day') cards += moveCard(date, isToday) + (isToday && study ? LD.life.focusPanel() : '');
+      if (g.id === 'day') cards += moveCard(date, isToday) + LD.gym.homeCard(date, isToday, weekDays(date)) + (isToday && study ? LD.life.focusPanel() : '');
       cards += groupCard(g, date, now, isToday);
     });
     return top + '<div class="cards flow">' + (isToday ? lastNight(date) : '') + cards + choreCard(date) + taskCard(date) + (S.state.settings.ui.checkin ? LD.more.feelCard(date) : '') + (isToday ? LD.more.questsCard() : '') + '</div>' +
@@ -819,7 +814,7 @@
   var rt;
   window.addEventListener('resize', function () { clearTimeout(rt); rt = setTimeout(mount, 150); });
   window.addEventListener('hashchange', function () {
-    LD.options.close(true);
+    LD.options.close(true); LD.options.stopMoving();
     render();
     var anchor = route().split('/')[0] === 'settings' && document.getElementById(route().split('/')[1] || '-');
     if (anchor) anchor.scrollIntoView({ block: 'start' }); else window.scrollTo(0, 0);
