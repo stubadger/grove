@@ -9,7 +9,7 @@
    The program itself (sessions, how-to notes) is js/program.js and the pictures are js/moves.js. A session's exercise can carry a part (warm, main, end),
    ss (go straight to the next one) and a target range like '3 × 8 to 12', which is what the "go up a little" hint reads.
 
-   How a workout flows (settings.gym.flow): a set is timed (lv.sw), ticking it starts the rest (lv.rest), the end of the rest sounds and waits for Start set (or, with the switch on, starts it).
+   How a workout flows (settings.gym.flow): a set is timed (lv.sw), ticking it starts the rest (lv.rest), the end of the rest sounds and starts the next set (or, with the switch off, waits for Start set).
    lv.rest.go marks a short "get ready" instead of a rest, lv.hold is the moment it was paused, due() says which set comes next. The bar at the foot drives it.
 
    Pages: #/gym, #/gym/exercises, #/gym/history, #/gym/x/<exercise id> */
@@ -338,7 +338,7 @@
 
   /* ---- the flow: the set is timed, ticking it starts the rest, the end of the rest starts the next set ---- */
   var flows = function () { return !!lv && !lv.edit; };
-  var autos = function () { return flows() && !!gym().flow; };   /* off by default: the next set waits for a tap, so its time is only the set */
+  var autos = function () { return flows() && !!gym().flow; };   /* on by default; off, the next set waits for a tap */
   function unhold() { if (!lv.hold) return; var d = Date.now() - lv.hold; lv.t0 += d; if (lv.rest) lv.rest.end += d; if (lv.sw) lv.sw.t0 += d; delete lv.hold; }
   function firstOpen(i) { var s = lv.ex[i] ? lv.ex[i].s : []; for (var j = 0; j < s.length; j++) if (!s[j].d) return j; return -1; }
   /* the set that comes next: on the exercise being shown, or else the next one in order. Null when everything is ticked. */

@@ -6,7 +6,7 @@
 
    FILES is fetched when this is first installed, so the app works offline even before every page has
    been visited. Add any new file the app loads to this list. */
-var CACHE = 'grove-13';
+var CACHE = 'grove-14';
 var FILES = [
   './', 'index.html', 'css/style.css', 'manifest.webmanifest', 'icons/icon-180.png', 'icons/icon-192.png',
   'js/config.js', 'js/exercises.js', 'js/program.js', 'js/targets.js', 'js/core.js', 'js/sync.js', 'js/charts.js', 'js/plants.js', 'js/scene.js', 'js/extras.js', 'js/pages-more.js', 'js/stats.js', 'js/life.js', 'js/weather.js', 'js/options.js', 'js/body.js', 'js/moves.js', 'js/gym.js', 'js/breaks.js', 'js/app.js'
