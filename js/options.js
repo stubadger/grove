@@ -141,9 +141,13 @@
   function snapAll() { var r = S.records(), o = {}; for (var k in r) o[k] = JSON.stringify(r[k]); return o; }
   function change(say, fn) {
     var was = snapAll(); fn(); S.save();
+    O.forget(); U().render();
+    offer(say, was);
+  }
+  function offer(say, was) {   /* the message with Undo, for whatever is different from `was` */
     var now = snapAll(), diff = {}, k, any = false;
     for (k in now) if (now[k] !== was[k]) { diff[k] = was[k] || null; any = true; }
-    O.forget(); U().render();
+    O.forget();
     if (!any) return;
     undo = diff;
     var el = document.createElement('div'); el.className = 'toast undo'; el.id = 'undo';
@@ -502,7 +506,7 @@
   var EXTRA = {
     movement: function () { return fields(F({ label: 'Daily step goal', type: 'number', min: 1000, max: 30000, step: 100, value: set().stepGoal, set: function (v) { set().stepGoal = Math.round(v); } })); },
     'your-night': function () { var s = set(); return fields(F({ label: 'Wake time', type: 'time', value: s.wake, set: function (v) { s.wake = v; } }), F({ label: 'Bedtime', type: 'time', value: s.bed, set: function (v) { s.bed = v; } }), F({ label: 'Screens down, minutes before bed', type: 'number', max: 180, value: s.screensDownMin, set: function (v) { s.screensDownMin = Math.round(v); } })); },
-    'last-night': function () { return fields(F({ label: 'Shows until', type: 'select', value: String(set().ui.lastNightUntil), opts: hours(6, 23), set: function (v) { set().ui.lastNightUntil = +v; } })) + hint('To choose which habits it asks about, open a habit and use “Ask again the next morning”.'); },
+    'last-night': function () { return fields(F({ label: 'Shows until', type: 'select', value: String(set().ui.lastNightUntil), opts: hours(6, 23), set: function (v) { set().ui.lastNightUntil = +v; } })) + hint('It goes away for the day once everything on it has a tick or a No. To choose which habits it asks about, open a habit and use “Ask again the next morning”.'); },
     focus: function () { var f = set().focus; return F({ label: 'Strict mode', type: 'switch', value: f.strict, set: function (v) { f.strict = v; }, note: 'Leaving Grove for more than a minute wilts the plant.' }) + btns(B('Edit the times', function () { open(function () { return listPanel('lengths'); }); }), B('Edit what you focus on', function () { open(function () { return listPanel('labels'); }); })); },
     quests: function () { return btns(B('Choose which quests can come up', function () { open(questPanel); })); },
     chores: function () { return btns(B('+ Chore', function () { ADD.chores(); })); },
@@ -746,5 +750,5 @@
   };
   /* for other files that add panels of their own (js/gym.js) */
   O.kit = { KIND: KIND, ADD: ADD, EXTRA: EXTRA, F: F, B: B, fields: fields, group: group, btns: btns, hint: hint, link: link, place: place, shuffle: shuffle, edited: edited,
-            open: open, draw: draw, refresh: refresh, pop: pop, go: go, start: start, change: change, plansEdit: plansEdit, newId: newId, one: one, ids: ids };
+            open: open, draw: draw, refresh: refresh, pop: pop, go: go, start: start, change: change, offer: offer, snapAll: snapAll, plansEdit: plansEdit, newId: newId, one: one, ids: ids };
 })();

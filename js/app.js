@@ -106,10 +106,10 @@
   }
 
   /* ================= TODAY ================= */
-  function tickRow(h, date, key) {
+  function tickRow(h, date, key, extra) {
     var on = !!S.day(date).checks[h.id], a = LD.areaById[h.area];
     return '<div class="tw"><button class="tick' + (on ? ' on' : '') + '" role="checkbox" aria-checked="' + on + '" data-act="check" data-id="' + h.id + '" data-date="' + date + '" data-key="' + (key || 'h-') + h.id + '">' +
-      '<span class="box">' + icon('check') + '</span><span class="lbl">' + esc(txt(h)) + '</span><span class="dot" style="background:' + a.color + '" title="' + a.name + '"></span><span class="xp">+' + (h.xp != null ? h.xp : S.xp('tick')) + '</span></button>' + dots('habits', h.id, txt(h)) + '</div>';
+      '<span class="box">' + icon('check') + '</span><span class="lbl">' + esc(txt(h)) + '</span><span class="dot" style="background:' + a.color + '" title="' + a.name + '"></span><span class="xp">+' + (h.xp != null ? h.xp : S.xp('tick')) + '</span></button>' + (extra || '') + dots('habits', h.id, txt(h)) + '</div>';
   }
   function hero(st, date, isToday) {
     var p = G.progress(st.total, C.xp.base), rank = G.rank(p.level), hr = D.hour();
@@ -124,11 +124,22 @@
   }
   function lastNight(date) {
     var y = D.add(date, -1), hs = S.habitsFor(y).filter(function (h) { return h.late; });
-    var ui = S.state.settings.ui, needSteps = S.isOn('areas', LD.areaById.move) && !S.day(y).steps;   /* steps are easy to forget at night */
-    if (!ui.lastNight || (!hs.length && !needSteps) || D.hour() >= ui.lastNightUntil || y < S.state.startDate) return '';
+    var ui = S.state.settings.ui, needSteps = S.isOn('areas', LD.areaById.move) && !S.day(y).steps && !S.isNo(y, '_steps');   /* steps are easy to forget at night */
+    var open = hs.some(function (h) { return !S.day(y).checks[h.id] && !S.isNo(y, h.id); });   /* a tick and a No are both answers; with nothing left to answer the card goes */
+    if (!ui.lastNight || (!open && !needSteps) || D.hour() >= ui.lastNightUntil || y < S.state.startDate) return '';
     return '<section class="card"><header><h3>' + icon('moon') + ' Last night</h3><span class="count">' + D.fmt(y, { weekday: 'short' }) + '</span></header>' +
-      (hs.length ? '<div class="ticks">' + hs.map(function (h) { return tickRow(h, y, 'ln-'); }).join('') + '</div><p class="hint">Tick what you managed before you fell asleep.</p>' : '') +
-      (needSteps ? '<div class="stepsin ystep"><label for="steps-y">Yesterday’s steps</label><input id="steps-y" type="number" inputmode="numeric" min="0" max="99999" placeholder="From your watch" data-steps data-date="' + y + '" data-key="steps-y"></div>' : '') + '</section>';
+      (hs.length ? '<div class="ticks">' + hs.map(function (h) { return tickRow(h, y, 'ln-', noBtn(h.id, y, 'No', txt(h))); }).join('') + '</div><p class="hint">Tick it, or tap No. Once everything has an answer, this card goes away until tomorrow.</p>' : '') +
+      (needSteps ? '<div class="stepsin ystep"><label for="steps-y">Yesterday’s steps</label><div class="ysrow"><input id="steps-y" type="number" inputmode="numeric" min="0" max="99999" placeholder="From your watch" data-steps data-date="' + y + '" data-key="steps-y">' + noBtn('_steps', y, 'Skip', 'Yesterday’s steps') + '</div></div>' : '') + '</section>';
+  }
+  function noBtn(id, date, word, what) {
+    var on = S.isNo(date, id);
+    return S.day(date).checks[id] ? '' : '<button class="nobtn' + (on ? ' on' : '') + '" aria-pressed="' + on + '" aria-label="' + word + ': ' + esc(what) + '" data-act="ln-no" data-id="' + id + '" data-date="' + date + '" data-key="no-' + id + '">' + word + '</button>';
+  }
+  /* run a change made on the Last night card; if it answered the last thing, say where the card went and offer Undo */
+  function lastNightAct(fn, ev) {
+    var t = D.today(), was = lastNight(t) && LD.options.kit.snapAll();
+    act(fn, ev);
+    if (was && !lastNight(t)) LD.options.kit.offer('Last night is done', was);
   }
   function areaOptions(sel) {
     return S.areas().filter(function (a) { return a.kind !== 'tasks'; }).map(function (a) { return '<option value="' + a.id + '"' + (a.id === sel ? ' selected' : '') + '>' + a.name + '</option>'; }).join('');
@@ -500,7 +511,7 @@
     var day = '<section class="card"><header><h3>' + icon('moon') + ' Day and reminders</h3></header><div class="fields">' +
       fld('New day starts at (hour, 0 to 8)', 'set', 'dayStartsHour', 'number', s.dayStartsHour, 'min="0" max="8"') +
       fld('Last night card shows until (hour)', 'ui', 'lastNightUntil', 'number', ui.lastNightUntil, 'min="6" max="23"') + '</div>' +
-      check('Show the Last night card', 'Lets you tick the bedtime habits the next morning.', 'lastNight') +
+      check('Show the Last night card', 'Asks about the bedtime habits the next morning. It goes away once each one has a tick or a No.', 'lastNight') +
       check('Daily energy and mood check-in', 'Two optional taps on the Today page that feed the Stats charts.', 'checkin') +
       check('Suggest a new step goal', 'Offers a higher goal when you keep hitting it, or a lower one when it is out of reach.', 'suggestGoal') + '</section>';
 
@@ -692,7 +703,8 @@
     if (!el) return;
     var d = el.dataset;
     switch (d.act) {
-      case 'check': view.pop = d.key; act(function () { S.toggleCheck(d.date, d.id); }, e); break;
+      case 'check': view.pop = d.key; (d.key === 'ln-' + d.id ? lastNightAct : act)(function () { S.toggleCheck(d.date, d.id); }, e); break;
+      case 'ln-no': lastNightAct(function () { S.toggleNo(d.date, d.id); }, e); break;
       case 'chore': view.pop = d.key; act(function () { S.toggleChore(d.id, d.date); }, e); break;
       case 'workout': act(function () { S.setWorkout(d.date, d.kind); }, e); break;
       case 'task': act(function () { S.toggleTask(d.date, +d.i); }, e); break;
@@ -738,7 +750,7 @@
   document.addEventListener('change', function (e) {
     var el = e.target, d = el.dataset;
     if (LD.onChange && LD.onChange(el, d)) return;   /* controls that belong to pages-more.js */
-    if (d.steps !== undefined) { act(function () { S.setSteps(d.date, parseInt(el.value, 10) || 0); }, { target: el }); return; }
+    if (d.steps !== undefined) { (d.key === 'steps-y' ? lastNightAct : act)(function () { S.setSteps(d.date, parseInt(el.value, 10) || 0); }, { target: el }); return; }
     if (d.set) {
       var s = S.state.settings, v = el.value;
       if (el.type === 'number') { v = parseInt(v, 10); if (!(v >= +el.min && v <= +el.max)) { render(); return; } }

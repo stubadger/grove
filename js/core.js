@@ -376,10 +376,22 @@
       if (d.checks[id]) { delete d.checks[id]; if (d.at) delete d.at[id]; }
       else {
         d.checks[id] = 1;
+        S.setNo(d, id, false);
         /* when it was ticked, as minutes from midnight (after midnight counts on past 24:00), for the time-of-day charts */
         if (date === D.today()) { d.at = d.at || {}; d.at[id] = D.hour() * 60 + new Date().getMinutes(); }
       }
       S.save();
+    },
+    /* "No" on the Last night card: an answer, so the card can go. It never counts against anything. Steps use the id '_steps'. */
+    isNo: function (date, id) { var d = S.day(date); return !!(d.no && d.no[id]); },
+    setNo: function (d, id, on) {
+      if (on) { d.no = d.no || {}; d.no[id] = 1; }
+      else if (d.no) { delete d.no[id]; if (!Object.keys(d.no).length) delete d.no; }
+    },
+    toggleNo: function (date, id) {
+      var d = S.day(date, true), on = !S.isNo(date, id);
+      if (on) { delete d.checks[id]; if (d.at) delete d.at[id]; }
+      S.setNo(d, id, on); S.save();
     },
     setSteps: function (date, n) {
       var d = S.day(date, true);

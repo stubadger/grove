@@ -717,6 +717,12 @@ body[data-dots="cards"] .dots:not(.keep):not([data-kind="card"]), body[data-dots
 .tw { display: flex; align-items: center; gap: 2px; }
 .tw .tick { flex: 1; min-width: 0; }
 .tw .dots { min-height: 44px; margin-right: -6px; }
+/* the No button on the Last night card: an answer like any other, so no warning colour */
+.nobtn { flex: none; min-width: 46px; min-height: 46px; padding: 0 12px; margin-left: 4px; border-radius: 11px; border: 1px solid var(--line2); background: var(--bg2); color: var(--text2); font: inherit; font-size: 14px; cursor: pointer; }
+.nobtn:hover { background: var(--surface2); color: var(--text); }
+.nobtn.on { background: var(--surface2); border-color: var(--text2); color: var(--text); font-weight: 600; }
+.ysrow { display: flex; align-items: center; gap: 4px; }
+.ysrow input { flex: 1; min-width: 0; }
 .trk { position: relative; padding-right: 40px; }
 .trk .dots { position: absolute; top: 0; bottom: 0; right: 2px; height: 44px; margin: auto 0; }
 .exrow .dots { margin-right: -5px; }
