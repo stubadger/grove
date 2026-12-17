@@ -88,7 +88,7 @@
     return '<div class="navin"><a class="brand" href="#/">' + icon('tree') + '<span>' + esc(S.name()) + '</span></a><span class="sp"></span>' +
       (r === '' && ui.navEasy ? LD.life.easySwitch(D.today()) : '') + syncDot() +
       (!ui.navBank ? '' : '<a class="bankchip' + (top === 'shop' ? ' on' : '') + '" href="#/shop" aria-label="' + num(st.bank) + ' XP in the bank, open the shop">' + icon('coin') + '<b>' + num(st.bank) + '</b></a>') +
-      (!ui.navLevel ? '' : '<a class="lvchip' + (top === 'journey' ? ' on' : '') + '" href="#/journey" aria-label="Level ' + p.level + ', open Journey"><b>Lv ' + p.level + '</b><span class="mini"><i style="width:' + (p.pct * 100).toFixed(0) + '%"></i></span></a>') +
+      (!ui.navLevel ? '' : '<a class="lvchip' + (top === 'journey' ? ' on' : '') + '" href="#/journey" aria-label="Level ' + p.level + ', ' + pct(p.pct) + ' of the way to the next, open Journey" title="' + num(p.into) + ' / ' + num(p.need) + ' XP to level ' + (p.level + 1) + '"><b>Lv ' + p.level + '</b><span class="lvbar"><i style="width:' + (p.pct * 100).toFixed(0) + '%"></i></span></a>') +
       (ui.navGym ? link('gym', 'gym', 'Workouts', top === 'gym') : '') + (ui.navGrove ? link('grove', 'sprout', 'Grove', top === 'grove') : '') + (ui.navStats ? link('stats', 'chart', 'Stats', top === 'stats' || top === 'week') : '') + link('settings', 'gear', 'Settings', top === 'settings') + '</div>';
   }
   /* small cloud in the top bar once sync is on: shows whether the last sync worked */

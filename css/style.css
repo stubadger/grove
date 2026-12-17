@@ -49,8 +49,8 @@ button { cursor: pointer; }
 #nav nav a.on { color: var(--text); background: var(--surface2); box-shadow: inset 0 -2px 0 var(--accent); }
 .lvchip { display: flex; align-items: center; gap: 9px; text-decoration: none; padding: 6px 10px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); font-size: 13px; white-space: nowrap; }
 .lvchip b { color: var(--accent); }
-.lvchip .mini { width: 64px; height: 6px; border-radius: 3px; background: var(--surface2); overflow: hidden; }
-.lvchip .mini i { display: block; height: 100%; background: var(--accent); }
+.lvbar { display: block; width: 64px; height: 7px; border-radius: 4px; background: rgba(167, 201, 87, .2); overflow: hidden; }
+.lvbar i { display: block; height: 100%; border-radius: 4px; background: var(--accent); transition: width .5s ease; }
 
 .wrap { max-width: 1160px; margin: 0 auto; padding: 18px 16px 110px; }
 .banner { margin: 0 0 14px; padding: 10px 14px; border: 1px solid var(--line2); border-radius: 12px; background: var(--surface2); display: flex; gap: 12px; align-items: center; flex-wrap: wrap; font-size: 14px; color: var(--text2); }
@@ -679,7 +679,7 @@ label.chip input { position: absolute; opacity: 0; width: 1px; height: 1px; }
 @media (max-width: 760px) {
   .brand span { display: none; }
   .navin { gap: 6px; padding: 0 10px; }
-  .navin .lvchip .mini { display: none; }
+  .navin .lvchip { position: relative; } .navin .lvchip .lvbar { position: absolute; left: 11px; right: 11px; bottom: 3px; width: auto; height: 3px; }   /* no room beside the number, so it runs underneath */
   .nb { width: 34px; height: 34px; }
   .easysw { padding: 4px 9px 4px 4px; font-size: 12px; }
   .lifegrid { grid-template-columns: 1fr; }
