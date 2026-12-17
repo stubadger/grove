@@ -9,6 +9,9 @@
    The program itself (sessions, how-to notes) is js/program.js and the pictures are js/moves.js. A session's exercise can carry a part (warm, main, end),
    ss (go straight to the next one) and a target range like '3 × 8 to 12', which is what the "go up a little" hint reads.
 
+   How a workout flows (settings.gym.flow): a set is timed (lv.sw), ticking it starts the rest (lv.rest), the end of the rest sounds and starts the next set.
+   lv.rest.go marks a short "get ready" instead of a rest, lv.hold is the moment it was paused, due() says which set comes next. The bar at the foot drives it.
+
    Pages: #/gym, #/gym/exercises, #/gym/history, #/gym/x/<exercise id> */
 (function () {
   'use strict';
@@ -186,7 +189,7 @@
   if (!lv || !lv.ex) lv = null;
   function keep() { try { if (lv) localStorage.setItem(KEY, JSON.stringify(lv)); else localStorage.removeItem(KEY); } catch (e) {} }
   Y.live = function () { return lv; };
-  var elapsed = function () { return lv.edit ? lv.secs || 0 : (Date.now() - lv.t0) / 1000; };
+  var elapsed = function () { return lv.edit ? lv.secs || 0 : ((lv.hold || Date.now()) - lv.t0) / 1000; };
   var liveEx = function () { return lv.ex.map(function (e) { var l = lift(e.k), d = e.s.filter(function (s) { return s.d && working(s); }); return { k: e.k, l: l, s: d, n: d.length, vol: sum(d.map(function (s) { return (s.w || 0) * (s.r || 0); })) }; }); };
   var blankSets = function (n) { var a = []; while (n-- > 0) a.push({}); return a; };
   function entryFor(k, n, v) { var l = lift(k), e = { k: k, s: blankSets(n || 3) }; if (v) e.g = l.type === 't' ? { t: v } : l.type === 'c' ? {} : { r: v }; return e; }
@@ -196,15 +199,16 @@
     var n = new Date();
     lv = { t0: Date.now(), date: D.today(), at: D.hour() * 60 + n.getMinutes(), plan: o.plan || '', kind: o.kind || 'full', name: o.name || 'Workout', ex: o.ex || [] };
     for (var k in (o.more || {})) lv[k] = o.more[k];
-    arm = null; keep(); if (!lv.edit) { sound(); stayAwake(); tickOn(); }
+    arm = null; keep(); if (!lv.edit) { sound(); stayAwake(); tickOn(); if (flows()) first(); }
     O.close(true); show();
   }
   function toTop() { var el = document.getElementById('live'); if (el) window.scrollTo(0, Math.max(0, el.getBoundingClientRect().top + window.pageYOffset - document.getElementById('nav').offsetHeight - 6)); }
   function show() {   /* open the workout with its heading just under the top bar */
     if (location.hash === '#/gym') { U().render(); toTop(); } else { location.hash = '#/gym'; setTimeout(toTop, 60); }
   }
+  var readyRows = function (list) { return list.map(function (x) { return { k: x[0], name: name(x[0]), sets: x[1], kit: eqName(lift(x[0])).toLowerCase(), rest: x[2] }; }); };
   LD.actions['gym-start'] = function (d) {
-    if (d.kind === 'ready') { var r = K.one(C.readyMade, d.id); return begin({ name: r.name, plan: 'ready:' + r.id, ex: r.ex.map(function (x) { return entryFor(x[0], x[1], x[2]); }) }); }
+    if (d.kind === 'ready') { var r = K.one(C.readyMade, d.id); return begin({ name: d.one ? name(r.ex[0][0]) : r.name, plan: 'ready:' + r.id, kind: 'min', ex: fromPlan({ exercises: readyRows(d.one ? r.ex.slice(0, 1) : r.ex) }) }); }
     if (d.kind === 'min') return begin({ name: C.workouts.minimum.name, plan: 'min', kind: 'min', ex: C.quickEx.map(function (x) { return entryFor(x[0], x[1], x[2]); }) });
     if (d.kind === 'empty') return begin({ name: partOfDay() + ' workout' });
     if (d.kind === 'again') { var w = S.day(d.id).workout; return begin({ name: title(w), plan: w.plan, kind: w.kind, ex: entries(w).map(function (e) { return { k: e.k, s: e.s.map(function (s) { return s.y ? { y: s.y } : {}; }) }; }) }); }
@@ -222,17 +226,28 @@
 
   /* sound and screen. A phone only allows sound after a tap, so it is prepared when the workout starts. */
   function sound() { if (!gym().sound) return; try { ctx = ctx || new (window.AudioContext || window.webkitAudioContext)(); if (ctx.state === 'suspended') ctx.resume(); } catch (e) {} }
-  function chime() {
-    if (navigator.vibrate) try { navigator.vibrate([180, 90, 180]); } catch (e) {}
+  /* [pitch, when, how long, wave] */
+  var SOUNDS = {
+    chime: ['Chime', [[660, 0, 0.4], [880, 0.18, 0.4], [1100, 0.36, 0.5]]],
+    bell: ['Bell', [[880, 0, 1.4], [1760, 0, 0.9], [2637, 0, 0.5], [880, 0.5, 1.4], [1760, 0.5, 0.9]]],
+    beeps: ['Gym beeps', [[1000, 0, 0.14, 'square'], [1000, 0.22, 0.14, 'square'], [1000, 0.44, 0.14, 'square'], [1400, 0.66, 0.4, 'square']]],
+    gong: ['Low gong', [[196, 0, 1.6], [294, 0, 1.2], [392, 0.02, 0.8, 'triangle']]]
+  }, LOUD = { quiet: 0.1, normal: 0.3, loud: 0.8 };
+  function play(list) {
     if (!gym().sound || !ctx) return;
+    var v = LOUD[gym().vol] || LOUD.normal;
     try {
-      [[660, 0], [880, 0.18], [1100, 0.36]].forEach(function (n) {
+      list.forEach(function (n) {
         var o = ctx.createOscillator(), g = ctx.createGain(), t = ctx.currentTime + n[1];
-        o.frequency.value = n[0]; o.type = 'sine'; g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.25, t + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.4);
-        o.connect(g); g.connect(ctx.destination); o.start(t); o.stop(t + 0.45);
+        o.frequency.value = n[0]; o.type = n[3] || 'sine'; g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(v * (n[3] === 'square' ? 0.4 : 1), t + 0.015); g.gain.exponentialRampToValueAtTime(0.0001, t + n[2]);
+        o.connect(g); g.connect(ctx.destination); o.start(t); o.stop(t + n[2] + 0.05);
       });
     } catch (e) {}
   }
+  function buzz(p) { if (navigator.vibrate) try { navigator.vibrate(p); } catch (e) {} }
+  function chime() { buzz([180, 90, 180]); play((SOUNDS[gym().snd] || SOUNDS.chime)[1]); }
+  var pip = function () { if (gym().count) play([[784, 0, 0.12]]); };                     /* three, two, one */
+  var down = function () { buzz(120); play([[880, 0, 0.25], [587, 0.16, 0.4]]); };       /* a timed set is over */
   function stayAwake() {
     if (!lv || lv.edit || !gym().awake || !navigator.wakeLock || awake || document.hidden) return;
     navigator.wakeLock.request('screen').then(function (x) { awake = x; x.addEventListener('release', function () { awake = null; }); if (!lv) x.release(); }).catch(function () {});
@@ -240,33 +255,69 @@
   document.addEventListener('visibilitychange', function () { if (!document.hidden) { stayAwake(); beat(); } });
 
   /* rest after a set */
-  var restFor = function (e) { var p = planEx(e.k), l = lift(e.k); return e.rest != null ? e.rest : l.rest != null ? l.rest : p && p.rest != null ? p.rest : gym().rest; };
+  var restFor = function (e) { var p = planEx(e.k), l = lift(e.k), all = gym().restAll; return e.mine && e.rest != null ? e.rest : all !== '' && all != null ? +all : e.rest != null ? e.rest : l.rest != null ? l.rest : p && p.rest != null ? p.rest : gym().rest; };
   function rest(secs) { lv.rest = secs > 0 ? { end: Date.now() + secs * 1000, tot: secs } : null; keep(); bar(); }
   LD.actions['gym-rest'] = function (d) {
-    sound(); if (!lv) return;
-    if (!+d.v) return rest(0);
-    var left = lv.rest ? (lv.rest.end - Date.now()) / 1000 : 0, n = Math.round(left + +d.v);
-    if (n <= 0) return rest(0);
-    lv.rest.end = Date.now() + n * 1000; lv.rest.tot = Math.max(lv.rest.tot, n); keep(); bar();
+    sound(); if (!lv || !lv.rest) return;
+    unhold();
+    var n = +d.v ? Math.round((lv.rest.end - Date.now()) / 1000 + +d.v) : 0;
+    if (n <= 0) { rest(0); if (flows()) go(); soft(); return; }
+    lv.rest.end = Date.now() + n * 1000; lv.rest.tot = Math.max(lv.rest.tot, n); lv.rest.beep = 0; keep(); bar();
   };
+
+  /* ---- the flow: the set is timed, ticking it starts the rest, the end of the rest starts the next set ---- */
+  var flows = function () { return !!lv && !lv.edit && !!gym().flow; };
+  function unhold() { if (!lv.hold) return; var d = Date.now() - lv.hold; lv.t0 += d; if (lv.rest) lv.rest.end += d; if (lv.sw) lv.sw.t0 += d; delete lv.hold; }
+  function firstOpen(i) { var s = lv.ex[i] ? lv.ex[i].s : []; for (var j = 0; j < s.length; j++) if (!s[j].d) return j; return -1; }
+  /* the set that comes next: on the exercise being shown, or else the next one in order. Null when everything is ticked. */
+  function due() {
+    if (!lv.ex.length) return null;
+    var i = view() === 'one' ? Math.max(0, Math.min(lv.ex.length - 1, lv.cur || 0)) : lv.last && lv.ex[lv.last[0]] ? nextUp(lv.last[0], lv.last[1]) : nextUp(-1, -1);
+    if (firstOpen(i) < 0) i = nextUp(i, lv.ex[i].s.length - 1);
+    var j = firstOpen(i); return j < 0 ? null : [i, j];
+  }
+  function startSet(i, j) { lv.rest = null; lv.sw = { i: i, j: j, t0: Date.now() }; if (view() === 'one' && lv.cur !== i) { lv.cur = i; lv.hop = 1; } keep(); bar(); }
+  function go() { var n = due(); if (n) startSet(n[0], n[1]); else { lv.rest = null; lv.sw = null; keep(); bar(); } }
+  function ready() { var g = +gym().gap || 0; if (!g) return go(); lv.sw = null; lv.rest = { end: Date.now() + g * 1000, tot: g, go: 1 }; keep(); bar(); }
+  function first() { var n = due(); if (!n) return; if (lift(lv.ex[n[0]].k).type === 't') ready(); else go(); }   /* a hold needs a moment to get into place */
+  /* how long a timed set is for, and whether one set is done on both sides */
+  function aimOf(i, j) { var e = lv.ex[i], s = e && e.s[j]; return !s || lift(e.k).type !== 't' ? 0 : s.t || e.g && e.g.t || 0; }
+  var bothSides = function (e) { return /each side/.test(e.tg || '') && !/one each side/.test(e.tg || ''); };
+  LD.actions['gym-go-set'] = function () { if (!lv) return; sound(); unhold(); go(); soft(); };
+  LD.actions['gym-done-set'] = function () { if (!lv || !lv.sw) return; sound(); tickSet(lv.sw.i, lv.sw.j); soft(); };
+  LD.actions['gym-pause'] = function () { if (!lv) return; sound(); if (lv.hold) unhold(); else lv.hold = Date.now(); keep(); bar(); };
+  LD.actions['gym-setrest'] = function (d) { if (!lv) return; sound(); unhold(); lv.sw = null; rest(+d.v); O.close(true); soft(); };
+  /* redraw the workout without taking the keyboard away from someone typing a weight, and only when it is on the page */
+  var pend = 0;
+  function soft() { var a = document.activeElement; if (!document.getElementById('live')) return; if (a && a.dataset && a.dataset.gs) { pend = 1; return; } pend = 0; paint(); }
+  /* once they leave the box, wait a moment: the tap that took them out of it must land on the button that is there */
+  function settle() { var a = document.activeElement; if (!pend || a && a.dataset && a.dataset.gs) return; if (++pend > 3) soft(); }
 
   /* one clock for everything that counts */
   var ticker = null;
-  function tickOn() { if (!ticker) ticker = setInterval(beat, 500); }
+  function tickOn() { if (!ticker) ticker = setInterval(beat, 250); }
   function beat() {
     if (!lv || lv.edit) { clearInterval(ticker); ticker = null; bar(); return; }
-    if (lv.rest && Date.now() >= lv.rest.end) {
-      var late = Date.now() - lv.rest.end > 4000; lv.rest = null; keep();
-      if (!late) chime();
-      U().toast(late ? 'Your rest finished a while ago. Carry on when you are ready.' : 'Rest done. Next set when you are ready.');
-      bar();
+    settle();
+    if (lv.hold || lv.end) return;
+    if (lv.rest) {
+      var ms = lv.rest.end - Date.now(), sec = Math.ceil(ms / 1000);
+      if (ms <= 0) {
+        var late = ms < -4000, on = flows() && ms > -600000; lv.rest = null; keep();
+        if (!late) chime();
+        if (on) go(); else bar();
+        if (late || !on) U().toast(late ? 'Your rest finished a while ago.' + (on ? ' The next set is running.' : ' Carry on when you are ready.') : 'Rest done. Next set when you are ready.');
+        soft();
+      } else if (sec <= 3 && lv.rest.beep !== sec) { lv.rest.beep = sec; pip(); }
     }
-    if (lv.sw && !lv.sw.rang) {   /* a timed set has reached its target: stretches move on by themselves, holds may go longer */
-      var se = lv.ex[lv.sw.i], aim = se && se.g && se.g.t;
-      if (aim && Date.now() - lv.sw.t0 >= aim * 1000) {
-        var si = lv.sw.i, sj = lv.sw.j; chime();
-        if (se.part === 'warm' || se.part === 'end') { se.s[sj].t = aim; lv.sw = null; tickSet(si, sj); paint(); } else { lv.sw.rang = 1; keep(); U().toast('That is your target. Stop when you like.'); }
-      }
+    if (lv.sw && !lv.sw.rang) {   /* a timed set has reached its target */
+      var si = lv.sw.i, sj = lv.sw.j, se = lv.ex[si], aim = aimOf(si, sj), to = aim - (Date.now() - lv.sw.t0) / 1000;
+      if (aim && to <= 0) {
+        down();
+        if (bothSides(se) && !lv.sw.side) { lv.sw.side = 1; lv.sw.beep = 0; lv.sw.t0 = Date.now() + (+gym().gap ? 5000 : 0); keep(); bar(); soft(); }
+        else if (gym().hold || se.part === 'warm' || se.part === 'end') { se.s[sj].t = aim; tickSet(si, sj); soft(); }
+        else { lv.sw.rang = 1; keep(); bar(); U().toast('That is your target. Stop when you like.'); }
+      } else if (aim && to <= 3 && lv.sw.beep !== Math.ceil(to)) { lv.sw.beep = Math.ceil(to); pip(); }
     }
     if (document.hidden) return;
     var t = clock(elapsed()), each = function (q, f) { Array.prototype.forEach.call(document.querySelectorAll(q), f); };
@@ -276,20 +327,39 @@
       each('[data-grest]', function (el) { el.textContent = clock(Math.ceil(left)); });
       each('[data-grbar]', function (el) { el.style.width = (left / lv.rest.tot * 100).toFixed(1) + '%'; });
     }
-    if (lv.sw) each('[data-gs="' + lv.sw.i + '|' + lv.sw.j + '|t"]', function (el) { el.value = clock((Date.now() - lv.sw.t0) / 1000); });
+    if (lv.sw) {
+      var say = swClock(), sx = lv.ex[lv.sw.i] && lv.ex[lv.sw.i].s[lv.sw.j];
+      each('[data-gsc]', function (el) { el.textContent = say[0]; }); each('[data-gswbar]', function (el) { el.style.width = say[1] + '%'; });
+      if (sx && !sx.t) each('[data-gs="' + lv.sw.i + '|' + lv.sw.j + '|t"]', function (el) { if (el !== document.activeElement) el.value = clock((Date.now() - lv.sw.t0) / 1000); });
+    }
   }
-  /* the bar at the foot of the screen: the rest countdown, or the way back to a running workout from another page */
+  /* what the running set shows: time left for a hold with a target, time so far for everything else */
+  function swClock() { var n = ((lv.hold || Date.now()) - lv.sw.t0) / 1000, aim = lv.sw.rang ? 0 : aimOf(lv.sw.i, lv.sw.j); return n < 0 ? [clock(Math.ceil(-n)), 0] : aim ? [clock(Math.ceil(Math.max(0, aim - n))), Math.min(100, n / aim * 100).toFixed(1)] : [clock(Math.floor(n)), 0]; }
+  function setName(i, j) { var e = lv.ex[i]; return esc(name(e.k)) + (e.s.length < 2 ? '' : ', ' + (/one each side/.test(e.tg || '') ? j % 2 ? 'other side' : 'first side' : 'set ' + (j + 1) + ' of ' + e.s.length)); }
+  /* the bar at the foot of the screen runs the workout: the set being timed, the rest, what is next, or the way back from another page */
   function bar() {
-    var el = document.getElementById('liftbar'), onPage = /^#\/gym$/.test(location.hash), want = lv && !lv.edit && (lv.rest || !onPage), h = '';
+    var el = document.getElementById('liftbar'), onPage = /^#\/gym$/.test(location.hash), st = !lv || lv.edit || lv.end ? '' : lv.hold ? 'hold' : lv.rest ? 'rest' : lv.sw ? 'set' : flows() && lv.ex.length ? 'idle' : '', want = lv && !lv.edit && (st || !onPage), h = '', was = document.activeElement, key = was && was.dataset && was.dataset.key;
     document.body.classList.toggle('haslift', !!want);
     if (!want) { if (el) el.remove(); return; }
     if (!el) { el = document.createElement('div'); el.id = 'liftbar'; document.body.appendChild(el); }
-    if (lv.rest) {
-      var left = Math.max(0, (lv.rest.end - Date.now()) / 1000);
-      h = '<div class="lbtrack"><i data-grbar style="width:' + (left / lv.rest.tot * 100).toFixed(1) + '%"></i></div><div class="lbin"><span class="lbl">Rest</span><b data-grest role="timer">' + clock(Math.ceil(left)) + '</b><span class="sp"></span>' +
-        '<button class="btn sm" data-act="gym-rest" data-v="-15" aria-label="15 seconds less">−15</button><button class="btn sm" data-act="gym-rest" data-v="15" aria-label="15 seconds more">+15</button><button class="btn sm primary" data-act="gym-rest" data-v="0">Skip</button>' + (onPage ? '' : '<a class="btn sm" href="#/gym">Open</a>') + '</div>';
+    var b = function (act, label, cls, more) { return '<button class="btn sm' + (cls ? ' ' + cls : '') + '" data-act="' + act + '"' + (more || '') + '>' + label + '</button>'; }, main = ' data-key="lb-main"', n, left, say;
+    var tools = b('opt', U().icon('clock'), 'ic1', ' data-kind="timers" data-id="now" aria-label="Change the timers"'), open = onPage ? '' : '<a class="btn sm" href="#/gym">Open</a>';
+    var top = function (x, w, hook) { return (w == null ? '' : '<div class="lbtrack"><i ' + hook + ' style="width:' + w + '%"></i></div>') + '<p class="lbtop">' + x + '</p>'; };
+    if (st === 'hold') h = top('Paused') + '<div class="lbin"><b>' + (lv.sw ? swClock()[0] : clock(lv.rest ? Math.ceil((lv.rest.end - lv.hold) / 1000) : elapsed())) + '</b><span class="sp"></span>' + open + b('gym-pause', U().icon('play') + ' Carry on', 'primary', main) + '</div>';
+    else if (st === 'rest') {
+      left = Math.max(0, (lv.rest.end - Date.now()) / 1000); n = due();
+      h = top((lv.rest.go ? 'Get ready' : 'Rest') + (n ? '. Next: <span>' + setName(n[0], n[1]) + '</span>' : ''), (left / lv.rest.tot * 100).toFixed(1), 'data-grbar') + '<div class="lbin"><b data-grest role="timer">' + clock(Math.ceil(left)) + '</b><span class="sp"></span>' +
+        b('gym-rest', '−15', '', ' data-v="-15" aria-label="15 seconds less"') + b('gym-rest', '+15', '', ' data-v="15" aria-label="15 seconds more"') + tools + open + b('gym-rest', lv.rest.go ? 'Start' : 'Skip', 'primary', ' data-v="0"' + main) + '</div>';
+    } else if (st === 'set') {
+      var away = onPage && view() === 'one' && lv.cur !== lv.sw.i && firstOpen(lv.cur) >= 0, aim = aimOf(lv.sw.i, lv.sw.j), sides = aim && bothSides(lv.ex[lv.sw.i]); say = swClock();
+      h = top('<span>' + setName(lv.sw.i, lv.sw.j) + '</span>' + (sides ? lv.sw.side ? ', other side' : ', first side' : ''), aim ? say[1] : null, 'data-gswbar') + '<div class="lbin"><b data-gsc role="timer">' + say[0] + '</b><span class="sp"></span>' +
+        (away ? b('gym-go-set', 'Start this one instead') : tools + b('gym-pause', U().icon('pause'), 'ic1', ' aria-label="Pause the workout"')) + open + b('gym-done-set', U().icon('check') + ' Done', 'primary', main) + '</div>';
+    } else if (st === 'idle') {
+      n = due();
+      h = top(n ? 'Next: <span>' + setName(n[0], n[1]) + '</span>' : 'Every set is done') + '<div class="lbin"><b data-gel>' + clock(elapsed()) + '</b><span class="sp"></span>' + (n ? tools : '') + open + (n ? b('gym-go-set', U().icon('play') + ' Start set', 'primary', main) : onPage ? b('gym-finish', 'Finish', 'primary', main) : '') + '</div>';
     } else h = '<div class="lbin"><span class="lbl">' + esc(lv.name) + '</span><b data-gel>' + clock(elapsed()) + '</b><span class="sp"></span><a class="btn sm primary" href="#/gym">Back to it</a></div>';
     el.innerHTML = h;
+    if (key === 'lb-main') { var f = el.querySelector('[data-key="lb-main"]'); if (f) f.focus({ preventScroll: true }); }
   }
   Y.after = function () { bar(); if (lv && !lv.edit) { tickOn(); stayAwake(); } };
 
@@ -303,24 +373,28 @@
     return o;
   }
   function tickSet(i, j) {
-    var e = lv.ex[i], s = e.s[j], l = lift(e.k), g = ghost(e, j);
-    if (lv.sw && lv.sw.i === i && lv.sw.j === j) { s.t = Math.max(1, Math.round((Date.now() - lv.sw.t0) / 1000)); lv.sw = null; }
-    if (s.d) { delete s.d; delete s.p; keep(); return; }
+    unhold();
+    var e = lv.ex[i], s = e.s[j], l = lift(e.k), g = ghost(e, j), mine = lv.sw && lv.sw.i === i && lv.sw.j === j, ran = mine ? Math.round((Date.now() - lv.sw.t0) / 1000) : 0;
+    if (s.d) { delete s.d; delete s.p; if (lv.last && lv.last[0] === i && lv.last[1] === j) { lv.rest = null; bar(); } keep(); return; }
+    if (mine && cols(l).indexOf('t') >= 0) { if (lv.sw.side) s.t = aimOf(i, j); else if (ran >= 3) s.t = s.t ? Math.min(s.t, ran) : ran; }   /* ticked within a moment: it was done before the clock started */
+    if (!lv.edit) lv.sw = null;
     cols(l).forEach(function (c) { if (s[c] == null && g[c]) s[c] = g[c]; });
     s.d = lv.edit ? 1 : Math.max(1, Math.round(elapsed()));
     if (lv.edit) { keep(); return; }
     var b = bestBefore(e.k, lv.date), now = b && merge(b, best(l, e.s.filter(function (x) { return x.d && x !== s; }))), got = beats(l, s, now);
     if (got.length) { s.p = 1; U().toast('New record. ' + name(e.k) + ', ' + got[0][1].toLowerCase() + ': ' + got[0][2]); }
     var left = lv.ex.some(function (x) { return x.s.some(function (y) { return !y.d; }); });
-    if (gym().auto && !e.ss && left) rest(restFor(e));
+    lv.last = [i, j];
     if (view() === 'one') { var was = lv.cur; lv.cur = nextUp(i, j); if (lv.cur !== was) lv.hop = 1; }
+    var n = left && due(), secs = left && gym().auto && !(e.ss && n && n[0] !== i) ? restFor(e) : 0;
+    if (left && !secs && flows()) ready(); else rest(secs);
     keep();
   }
   LD.actions['gym-tick'] = function (d) { sound(); tickSet(+d.i, +d.j); paint(); };
   LD.actions['gym-sw'] = function (d) {   /* the little stopwatch on a timed set */
-    sound();
+    sound(); unhold();
     if (lv.sw && lv.sw.i === +d.i && lv.sw.j === +d.j) tickSet(+d.i, +d.j);
-    else { lv.sw = { i: +d.i, j: +d.j, t0: Date.now() }; lv.rest = null; keep(); bar(); }
+    else { var x = at(d); delete x.s.d; if (!(x.e.g && x.e.g.t)) delete x.s.t; startSet(+d.i, +d.j); }
     paint();
   };
   LD.actions['gym-prev'] = function (d) { var x = at(d), p = lastTime(x.e.k, lv.date), from = p && (p.s[+d.j] || p.s[p.s.length - 1]); if (from) cols(lift(x.e.k)).forEach(function (c) { if (from[c]) x.s[c] = from[c]; }); keep(); paint(); };
@@ -369,18 +443,18 @@
     var open = function (x) { return !lv.ex[x[0]].s[x[1]].d; }, hit = o.slice(at + 1).filter(open)[0] || o.filter(open)[0];
     return hit ? hit[0] : i;
   }
-  LD.actions['gym-go'] = function (d) { lv.cur = Math.max(0, Math.min(lv.ex.length - 1, +d.i)); lv.hop = 1; keep(); paint(); };
+  LD.actions['gym-go'] = function (d) { lv.cur = Math.max(0, Math.min(lv.ex.length - 1, +d.i)); lv.hop = 1; keep(); paint(); };   /* looking around never stops a running set */
   LD.actions['gym-view'] = function (d) { gym().view = d.v; S.save(); if (lv && d.v === 'one') lv.cur = nextUp(-1, -1); keep(); paint(); };
   var PART = { warm: 'Warm-up', main: 'Main work', end: 'To finish' };
   var partOf = function (i) { var e = lv.ex[i], same = lv.ex.filter(function (x) { return x.part === e.part; }); return PART[e.part] && same.length < lv.ex.length ? PART[e.part] + ', ' + (same.indexOf(e) + 1) + ' of ' + same.length : 'Exercise ' + (i + 1) + ' of ' + lv.ex.length; };
   function oneView() {
     var i = Math.max(0, Math.min(lv.ex.length - 1, lv.cur || 0)), e = lv.ex[i], l = lift(e.k), p = pic(e.k), open = -1, hop = lv.hop; lv.cur = i; delete lv.hop;
     e.s.forEach(function (s, j) { if (open < 0 && !s.d) open = j; });
-    var other = /one each side/.test(e.tg || '') && open % 2 === 1, t = liveTotals(), next = nextUp(i, open < 0 ? e.s.length - 1 : open), after = next !== i ? next : i < lv.ex.length - 1 ? i + 1 : -1, all = t.done >= t.n;
+    var turns = lv.sw && lv.sw.i === i && aimOf(i, lv.sw.j) && bothSides(e), other = turns ? !!lv.sw.side : /one each side/.test(e.tg || '') && open % 2 === 1, t = liveTotals(), next = nextUp(i, open < 0 ? e.s.length - 1 : open), after = next !== i ? next : i < lv.ex.length - 1 ? i + 1 : -1, all = t.done >= t.n;
     if (e.ss && open >= 0) after = i + 1;
     return '<div class="one' + (hop ? ' hop' : '') + '"><div class="segs" role="group" aria-label="Exercises in this workout">' + lv.ex.map(function (x, n) {
       var d = x.s.filter(function (s) { return s.d; }).length; return '<button class="seg' + (n === i ? ' on' : '') + (x.ss ? ' ss' : '') + '" data-act="gym-go" data-i="' + n + '" aria-label="' + esc(name(x.k)) + ', ' + d + ' of ' + x.s.length + ' sets done"' + (n === i ? ' aria-current="step"' : '') + '><i style="width:' + Math.round(d / Math.max(1, x.s.length) * 100) + '%"></i></button>';
-    }).join('') + '</div><div class="onegrid"><div class="onepic">' + (MV.has(p) ? MV.svg(p, { live: true, flip: other }) : '<div class="nopic">' + B.svg('front', { fill: function (m) { return B.ramp[l.m.indexOf(m) >= 0 ? 4 : l.h.indexOf(m) >= 0 ? 2 : 0]; } }) + B.svg('back', { fill: function (m) { return B.ramp[l.m.indexOf(m) >= 0 ? 4 : l.h.indexOf(m) >= 0 ? 2 : 0]; } }) + '</div>') + '<span class="pt">' + partOf(i) + '</span>' + (/one each side/.test(e.tg || '') && open >= 0 ? '<span class="ps">' + (other ? 'Other side' : 'First side') + '</span>' : '') + '</div>' +
+    }).join('') + '</div><div class="onegrid"><div class="onepic">' + (MV.has(p) ? MV.svg(p, { live: true, flip: other }) : '<div class="nopic">' + B.svg('front', { fill: function (m) { return B.ramp[l.m.indexOf(m) >= 0 ? 4 : l.h.indexOf(m) >= 0 ? 2 : 0]; } }) + B.svg('back', { fill: function (m) { return B.ramp[l.m.indexOf(m) >= 0 ? 4 : l.h.indexOf(m) >= 0 ? 2 : 0]; } }) + '</div>') + '<span class="pt">' + partOf(i) + '</span>' + (turns || /one each side/.test(e.tg || '') && open >= 0 ? '<span class="ps">' + (other ? 'Other side' : 'First side') + '</span>' : '') + '</div>' +
       '<div class="oneside">' + exCard(e, i, true) + '</div></div>' +
       (all ? '<div class="btnrow onedone"><button class="btn primary big" data-act="gym-finish">All done. Finish the workout</button></div>' : '') +
       '<div class="onenav"><button class="btn ghost" data-act="gym-go" data-i="' + (i - 1) + '"' + (i ? '' : ' disabled') + ' aria-label="Previous exercise">‹</button>' +
@@ -406,7 +480,7 @@
       '<div class="sets c' + c.length + (timed ? ' timed' : '') + '"><div class="srow head"><span>Set</span><span>Last time</span>' + c.map(function (x) { return '<span>' + (x === 'w' && l.type === 'b' ? '+kg' : HEAD[x]) + '</span>'; }).join('') + (timed ? '<span></span>' : '') + '<span>Done</span></div>' +
       e.s.map(function (s, j) {
         var g = ghost(e, j), p = prev && (prev.s[j] || null), lab = TYPE[s.y] || (sides ? ++n % 2 ? 'L' : 'R' : ++n), id = i + '|' + j, go = run && lv.sw.j === j;
-        return '<div class="srow' + (s.d ? ' done' : '') + (s.y === 'w' ? ' warm' : '') + '"><button class="sno" data-act="opt" data-kind="liveset" data-id="' + id + '" aria-label="Set ' + (j + 1) + ' options">' + lab + '</button>' +
+        return '<div class="srow' + (s.d ? ' done' : '') + (go ? ' now' : '') + (s.y === 'w' ? ' warm' : '') + '"><button class="sno" data-act="opt" data-kind="liveset" data-id="' + id + '" aria-label="Set ' + (j + 1) + ' options">' + lab + '</button>' +
           (p ? '<button class="sprev" data-act="gym-prev" data-i="' + i + '" data-j="' + j + '" aria-label="Use last time: ' + esc(setText(l, p)) + '">' + esc(setText(l, p)) + '</button>' : '<span class="sprev">–</span>') +
           c.map(function (x) {
             var v = s[x], gh = g[x], t = x === 't';
@@ -418,20 +492,23 @@
   function livePanel() {
     var t = liveTotals(), ui = U();
     if (lv.end) return review();
-    return '<section class="live" id="live"><div class="livehead"><div class="lt1"><h2>' + esc(lv.name) + '</h2><p class="sub">' + (lv.edit ? 'Filling in ' + D.fmt(lv.edit) + '. Tick the sets you did.' : 'Grey numbers are a suggestion. Tick a set to use them.') + '</p></div>' +
+    return '<section class="live" id="live"><div class="livehead"><div class="lt1"><h2>' + esc(lv.name) + '</h2><p class="sub">' + (lv.edit ? 'Filling in ' + D.fmt(lv.edit) + '. Tick the sets you did.' : flows() ? 'Tick a set to end it. The rest and the next set start by themselves.' : 'Grey numbers are a suggestion. Tick a set to use them.') + '</p></div>' +
       '<div class="lstats">' + (lv.edit ? '' : '<div><b data-gel role="timer">' + clock(elapsed()) + '</b><span>Time</span></div>') + '<div><b><span data-gvol>' + num(t.vol) + '</span> <small>kg</small></b><span>Lifted</span></div><div><b>' + t.done + '<small>/' + t.n + '</small></b><span>Sets</span></div>' +
       '<button class="btn primary" data-act="gym-finish" data-key="g-fin">' + (lv.edit ? 'Next' : 'Finish') + '</button></div></div>' +
       (lv.edit || lv.ex.length < 2 ? '' : '<div class="chips lview">' + [['one', 'One at a time'], ['list', 'Whole list']].map(function (x) { return '<button class="chip' + (view() === x[0] ? ' on' : '') + '" data-act="gym-view" data-v="' + x[0] + '" aria-pressed="' + (view() === x[0]) + '">' + x[1] + '</button>'; }).join('') + '</div>') +
       (lv.ex.length ? view() === 'one' ? oneView() : '<div class="lexs">' + lv.ex.map(function (e, i) { return (e.part && (!i || lv.ex[i - 1].part !== e.part) && PART[e.part] ? '<p class="grp lpart">' + PART[e.part] + '</p>' : '') + exCard(e, i); }).join('') + '</div>' : '<p class="empty">Nothing here yet. Add your first exercise.</p>') +
       '<div class="btnrow lfoot"><button class="btn" data-act="gym-addex">' + ui.icon('gym') + ' Add exercise</button>' + (lv.edit || lv.rest ? '' : '<button class="btn ghost" data-act="gym-restnow">Start a rest</button>') + '<button class="btn ghost" data-act="gym-discard" data-key="g-dis">' + (arm === 'discard' ? 'Tap again to ' + (lv.edit ? 'leave it as it was' : 'throw it away') : lv.edit ? 'Cancel' : 'Discard') + '</button></div></section>';
   }
-  LD.actions['gym-restnow'] = function () { sound(); rest(gym().rest || 90); paint(); };
+  LD.actions['gym-restnow'] = function () { sound(); unhold(); lv.sw = null; rest(gym().rest || 90); paint(); };
   /* redraw just the workout, so ticking a set never redraws the charts below */
   function paint() {
     var el = document.getElementById('live'); if (!el) { U().render(); return; }
     var a = document.activeElement, key = a && a.dataset && a.dataset.key;
+    var how = !lv.hop && el.querySelector('.oneside .how[open]');   /* keep the steps open if they were being read */
     var hop = lv.hop && view() === 'one' && el.getBoundingClientRect().top < 0;   /* moved on to another exercise while scrolled past its picture */
     el.outerHTML = livePanel(); if (hop) toTop();
+    if (how && (how = document.querySelector('#live .oneside .how'))) how.open = true;
+    bar();
     var b = key && document.querySelector('#live [data-key="' + key + '"]'); if (b) b.focus({ preventScroll: true });
     if (V.range === 'now') { var m = document.querySelector('[data-card="body"] .bodywrap'); if (m) m.outerHTML = bodyWrap(); }
   }
@@ -440,7 +517,7 @@
   /* ---- finishing ---- */
   LD.actions['gym-finish'] = function () {
     var last = Math.max.apply(null, [0].concat(lv.ex.map(function (e) { return Math.max.apply(null, [0].concat(e.s.map(function (s) { return s.d || 0; }))); }))), el = elapsed();
-    lv.rest = null; lv.sw = null; lv.forgot = !lv.edit && last > 0 && el - last > 1200;   /* finished long after the last set: it was probably left running */
+    unhold(); lv.rest = null; lv.sw = null; lv.forgot = !lv.edit && last > 0 && el - last > 1200;   /* finished long after the last set: it was probably left running */
     lv.len = lv.edit ? lv.secs || 1800 : Math.max(60, Math.round(lv.forgot ? last + 60 : el)); lv.end = 1; lv.upd = false; keep(); bar(); paint(); window.scrollTo(0, 0);
   };
   LD.actions['gym-back'] = function () { delete lv.end; keep(); paint(); };
@@ -505,17 +582,34 @@
   K.KIND.liveset = function (id) {
     if (!lv) return null; var p = id.split('|'), e = lv.ex[+p[0]], s = e && e.s[+p[1]]; if (!s) return null;
     return { title: 'Set ' + (+p[1] + 1) + ', ' + name(e.k), html: fields(F({ label: 'Kind of set', type: 'select', full: true, value: s.y || '', opts: TYPES, set: redo(function (v) { if (v) s.y = v; else delete s.y; }) })) +
-      K.btns(Btn('Copy this set', function () { var c = copy(s); delete c.d; delete c.p; e.s.splice(+p[1] + 1, 0, c); keep(); O.close(true); paint(); }), Btn('Remove this set', function () { e.s.splice(+p[1], 1); lv.sw = null; keep(); O.close(true); paint(); }, 'danger')) };
+      K.btns(Btn('Copy this set', function () { var c = copy(s); delete c.d; delete c.p; e.s.splice(+p[1] + 1, 0, c); if (lv.sw && lv.sw.i === +p[0] && lv.sw.j > +p[1]) lv.sw.j++; keep(); O.close(true); paint(); }), Btn('Remove this set', function () { e.s.splice(+p[1], 1); lv.sw = null; keep(); O.close(true); paint(); }, 'danger')) };
   };
   var restOpts = [['', 'Usual'], ['0', 'No rest timer'], ['30', '30 seconds'], ['45', '45 seconds'], ['60', '1 minute'], ['75', '1:15'], ['90', '1:30'], ['120', '2 minutes'], ['150', '2:30'], ['180', '3 minutes'], ['240', '4 minutes'], ['300', '5 minutes']];
+  var pickOne = function (key, label, opts, full) { var v = gym()[key]; return '<div class="fld' + (full ? ' full' : '') + '"><label for="gs-' + key + '">' + label + '</label><select id="gs-' + key + '" data-gset="' + key + '" data-key="gset-' + key + '">' + opts.map(function (o) { return '<option value="' + o[0] + '"' + (String(o[0]) === String(v == null ? '' : v) ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></div>'; };
+  var switchOne = function (key, label, note) { var g = gym(); return '<label class="sw"><span class="nm">' + label + (note ? '<small>' + note + '</small>' : '') + '</span><input type="checkbox" data-gset="' + key + '"' + ((key === 'one' ? g.view !== 'list' : g[key]) ? ' checked' : '') + ' data-key="gset-' + key + '"></label>'; };
+  /* the timer settings, shared by the Timers panel and the Settings page */
+  function timerFields() {
+    return fields(pickOne('restAll', 'Rest between sets', [['', 'As each exercise says']].concat(restOpts.slice(1)), true), pickOne('gap', 'Time to get set up', [[0, 'None'], [5, '5 seconds'], [10, '10 seconds'], [15, '15 seconds'], [20, '20 seconds'], [30, '30 seconds']], true)) +
+      K.hint('Getting set up is used when there is no rest before the next set.') +
+      switchOne('auto', 'Start the rest when I tick a set') + switchOne('flow', 'Start the next set when the rest ends') + switchOne('hold', 'End timed sets at their target', 'Off lets you hold for longer.') +
+      '<p class="grp">Sound</p>' + switchOne('sound', 'Play a sound when a timer ends', 'A phone stays quiet while it is locked or on silent.') + switchOne('count', 'Beep for the last three seconds') +
+      fields(pickOne('snd', 'Sound', Object.keys(SOUNDS).map(function (k) { return [k, SOUNDS[k][0]]; })), pickOne('vol', 'How loud', [['quiet', 'Quiet'], ['normal', 'Normal'], ['loud', 'Loud']])) + '<div class="btnrow"><button type="button" class="btn sm" data-act="gym-hear">' + U().icon('play') + ' Hear it</button></div>';
+  }
+  LD.actions['gym-hear'] = function () { sound(); if (!gym().sound) U().toast('The sound is switched off.'); chime(); };
+  K.KIND.timers = function () {
+    var e = lv && !lv.edit && lv.ex[lv.cur || 0];
+    return { title: 'Timers', sub: 'Changes count straight away.', html:
+      (lv && lv.rest ? K.group('Make this rest', '<div class="chips wrap">' + [30, 45, 60, 90, 120, 180].map(function (v) { return '<button type="button" class="chip" data-act="gym-setrest" data-v="' + v + '">' + clock(v) + '</button>'; }).join('') + '</div>') : '') +
+      (e ? fields(F({ label: 'After ' + name(e.k) + ', this workout only', type: 'select', full: true, value: e.mine && e.rest != null ? String(e.rest) : '', opts: [['', 'Same as below']].concat(restOpts.slice(1)), set: redo(function (v) { if (v === '') delete e.mine; else { e.rest = +v; e.mine = 1; } }) })) : '') + timerFields() };
+  };
   K.KIND.liveex = function (id) {
     if (!lv) return null; var i = +id, e = lv.ex[i], l = e && lift(e.k); if (!e) return null;
     var move = function (how, other) { var a = lv.ex.map(function (_, k) { return String(k); }), o = K.shuffle(a, a, String(i), how, other); lv.ex = o.map(function (k) { return lv.ex[+k]; }); lv.sw = null; i = lv.ex.indexOf(e); keep(); };
     return { title: name(e.k), sub: 'In this workout. ' + (l.tip ? esc(l.tip) : ''), html:
       K.btns(Btn('Swap for another', function () { picker({ title: 'Swap ' + name(e.k) + ' for', one: true, like: l, have: lv.ex.map(function (x) { return x.k; }), done: function (list) { var left = e.s.filter(function (s) { return s.d; }); if (left.length) { lv.ex.splice(i + 1, 0, entryFor(list[0], Math.max(1, e.s.length - left.length))); e.s = left; } else { var ne = entryFor(list[0], e.s.length), nl = lift(list[0]); if (e.g && nl.type === l.type) { ne.g = e.g; ne.tg = e.tg; } ['part', 'ss', 'rest'].forEach(function (x) { if (e[x] != null) ne[x] = e[x]; }); lv.ex[i] = ne; } lv.sw = null; keep(); O.close(true); U().render(); } }); }),
-        Btn('Add a warm-up set', function () { e.s.unshift({ y: 'w' }); keep(); O.close(true); paint(); }), Btn('Tick every set', function () { e.s.forEach(function (s, j) { if (!s.d) tickSet(i, j); }); rest(0); O.close(true); paint(); })) +
+        Btn('Add a warm-up set', function () { e.s.unshift({ y: 'w' }); if (lv.sw && lv.sw.i === i) lv.sw.j++; keep(); O.close(true); paint(); }), Btn('Tick every set', function () { e.s.forEach(function (s, j) { if (!s.d) tickSet(i, j); }); lv.sw = null; rest(0); O.close(true); paint(); })) +
       fields(F({ label: 'Note', type: 'text', full: true, blank: true, len: 140, value: e.note, hold: 'Seat height, grip, how it felt', set: redo(function (v) { if (v) e.note = v; else delete e.note; }) }),
-        F({ label: 'Rest after a set', type: 'select', value: e.rest == null ? '' : String(e.rest), opts: restOpts, set: redo(function (v) { if (v === '') delete e.rest; else e.rest = +v; }) })) +
+        F({ label: 'Rest after a set', type: 'select', value: e.rest == null ? '' : String(e.rest), opts: restOpts, set: redo(function (v) { if (v === '') { delete e.rest; delete e.mine; } else { e.rest = +v; e.mine = 1; } }) })) +
       (i < lv.ex.length - 1 ? F({ label: 'Take turns with the next one', type: 'switch', value: !!e.ss, set: redo(function (v) { if (v) e.ss = 1; else delete e.ss; }), note: 'Go straight to the next exercise, with no rest in between.' }) : '') +
       K.place(lv.ex.map(function (x, k) { return { id: String(k), name: name(x.k) }; }), String(i), 'exercises', move) +
       K.group('More', K.btns(Btn('Everything about this exercise', function () { O.close(true); location.hash = '#/gym/x/' + e.k; }), Btn('Take it out', function () { lv.ex.splice(i, 1); lv.sw = null; keep(); O.close(true); U().render(); }, 'danger'))) };
@@ -767,7 +861,7 @@
     var id = upNext(), p = K.one(C.workouts.plans, id), done = S.day(D.today()).workout, all = hist(), last = all.filter(function (h) { return h.w.plan === id; }).pop();
     return '<section class="live start" id="live"><div class="livehead"><div class="lt1"><p class="eyebrow">' + (done ? 'Today’s is logged. Next up' : 'Next up') + '</p><h2 class="withdots"><span>' + esc(p.name) + '</span>' + O.dots('plans', id, p.name, true) + '</h2><p class="sub">' + (p.focus ? esc(p.focus) + '. ' : p.exercises.length ? '' : 'No exercises in it yet.') + (p.minutes ? 'About ' + p.minutes + ' minutes.' : '') + (last ? ' Last done ' + D.fmt(last.d) + (last.secs ? ' in ' + mins(last.secs) : '') + '.' : '') + '</p></div></div>' +
       '<div class="btnrow"><button class="btn primary big" data-act="gym-start" data-id="' + id + '" data-key="g-start">' + U().icon('play') + ' Start workout</button><button class="btn" data-act="gym-start" data-kind="min">10-minute one</button><button class="btn" data-act="gym-start" data-kind="empty">Empty workout</button><button class="btn ghost" data-act="gym-past">Log an earlier one</button></div>' + strip(p) +
-      '<div class="orstart"><span>Or start</span><div class="chips">' + C.workouts.plans.filter(function (x) { return x.id !== id; }).map(function (x) { return '<button class="chip" data-act="gym-start" data-id="' + x.id + '">' + esc(x.name) + '</button>'; }).join('') + C.readyMade.map(function (x) { return '<button class="chip dim" data-act="gym-start" data-kind="ready" data-id="' + x.id + '">' + esc(x.name) + '</button>'; }).join('') + '</div></div></section>';
+      '<div class="orstart"><span>Or start</span><div class="chips">' + C.workouts.plans.filter(function (x) { return x.id !== id; }).map(function (x) { return '<button class="chip" data-act="gym-start" data-id="' + x.id + '">' + esc(x.name) + '</button>'; }).join('') + '</div></div><div class="orstart"><span>Work on</span><div class="chips">' + C.readyMade.map(function (x) { return '<button class="chip dim" data-act="gym-start" data-kind="ready" data-id="' + x.id + '">' + esc(x.name) + '</button>'; }).join('') + '</div></div></section>';
   }
   /* the exercises of a session as a row of small pictures, in their parts */
   function strip(p) {
@@ -798,15 +892,21 @@
       '<div class="plan"><details><summary><span class="pn"></span><span class="pt1"><b>' + esc(C.workouts.minimum.name) + '</b><small>For the days when that is all there is. It counts.</small></span></summary><p class="ptext">' + esc(C.workouts.minimum.text) + '</p></details><button class="btn sm" data-act="gym-start" data-kind="min">Start</button>' + O.dots('minimum', 'min', C.workouts.minimum.name, true) + '</div>' + off.map(function (p) { return row(p); }).join('') + '</div>' +
       '<button class="addlink" data-act="opt-add" data-kind="plans">+ Make a workout</button></section>';
   }
+  /* one short workout per thing to work on, built around the exercise that matters most for it */
   function readyCard() {
-    return '<section class="card span2" data-card="ready-made"><header><h3>' + U().icon('book') + ' Ready-made workouts</h3></header><p class="sub">Start one now, or copy it to your own and change anything.</p><div class="rgrid">' + C.readyMade.map(function (r) {
-      var b = parts(r.ex.map(function (x) { return { n: x[1], l: lift(x[0]) }; })), top = C.bodyParts.filter(function (_, i) { return b[i] >= 3; }).map(function (p) { return p.name; });
-      return '<div class="ready"><b>' + esc(r.name) + '</b><small>' + esc(r.blurb) + '</small><p>' + r.ex.map(function (x) { return esc(name(x[0])); }).join(', ') + '</p><small class="tagline">' + top.join(' · ') + r.ex.reduce(function (a, x) { return a || loadTag(lift(x[0])); }, '') + '</small><div class="btnrow"><button class="btn sm primary" data-act="gym-start" data-kind="ready" data-id="' + r.id + '">Start</button><button class="btn sm ghost" data-act="gym-copy" data-id="' + r.id + '">Copy to mine</button></div></div>';
+    var tabs = C.targetGroups, on = V.grp || tabs[0].id;
+    return '<section class="card span2" data-card="ready-made"><header><h3>' + U().icon('book') + ' Work on one thing</h3></header><p class="sub">Short workouts for one part of you. The first exercise is the one that matters most.</p>' +
+      '<div class="chips wrap" role="group" aria-label="What to work on">' + tabs.map(function (x) { return '<button class="chip' + (x.id === on ? ' on' : '') + '" data-act="gym-grp" data-v="' + x.id + '" aria-pressed="' + (x.id === on) + '" data-key="grp-' + x.id + '">' + esc(x.name) + '</button>'; }).join('') + '</div><div class="rgrid">' + C.readyMade.filter(function (r) { return r.group === on; }).map(function (r) {
+      var k = r.ex[0][0], tag = r.ex.reduce(function (a, x) { return a || loadTag(lift(x[0])); }, '');
+      return '<div class="ready"><div class="rtop"><a href="#/gym/x/' + k + '" tabindex="-1" aria-hidden="true">' + MV.thumb(pic(k)) + '</a><div><b>' + esc(r.name) + '</b><small>' + esc(r.blurb) + '</small></div></div>' +
+        '<p class="rkey"><small>If you only do one</small><a href="#/gym/x/' + k + '">' + esc(name(k)) + '</a> <span>' + esc(r.ex[0][1]) + '</span><br>' + esc(r.why) + '</p><p>Then: ' + r.ex.slice(1).map(function (x) { return esc(name(x[0])); }).join(', ') + '.</p>' + (tag ? '<small>' + tag + '</small>' : '') +
+        '<div class="btnrow"><button class="btn sm primary" data-act="gym-start" data-kind="ready" data-id="' + r.id + '">Start, ' + r.mins + ' min</button><button class="btn sm" data-act="gym-start" data-kind="ready" data-one="1" data-id="' + r.id + '">Just the one</button><button class="btn sm ghost" data-act="gym-copy" data-id="' + r.id + '">Copy to mine</button></div></div>';
     }).join('') + '</div></section>';
   }
+  LD.actions['gym-grp'] = function (d) { V.grp = d.v; var y = window.pageYOffset; U().render(); window.scrollTo(0, y); };
   LD.actions['gym-copy'] = function (d) {
     var r = K.one(C.readyMade, d.id), id = K.newId('p');
-    K.plansEdit(function (ps) { ps.push({ id: id, name: r.name, turn: false, exercises: r.ex.map(function (x) { var l = lift(x[0]); return { k: x[0], name: name(x[0]), sets: schemeText(l, x[1], x[2]), kit: eqName(l).toLowerCase() }; }) }); });
+    K.plansEdit(function (ps) { ps.push({ id: id, name: r.name, turn: false, exercises: readyRows(r.ex) }); });
     U().render(); K.open(function () { return K.KIND.plans(id); });
   };
   Y.recentCard = function (n) {
@@ -852,7 +952,7 @@
     var tiles = b ? '<div class="tiles">' + (b.w ? ui.tile('Heaviest', r1(b.w) + ' <small>kg</small>', b.set && b.set.r ? 'for ' + b.set.r + ' reps' : '') : '') + (b.one ? ui.tile('One-rep estimate', r1(b.one) + ' <small>kg</small>', 'worked out from your sets') : '') + (b.r ? ui.tile('Most reps', String(b.r), 'in one set') : '') + (b.t && l.type !== 'w' ? ui.tile('Longest', l.type === 'c' ? mins(b.t) : clock(b.t)) : '') + (b.m ? ui.tile('Furthest', b.m + ' <small>km</small>') : '') +
       ui.tile('Done', pts.length + ' <small>' + (pts.length === 1 ? 'time' : 'times') + '</small>', 'Last on ' + D.fmt(pts[pts.length - 1].d, short)) + '</div>' : '';
     return sub('gym/exercises') + '<section class="exhero' + (MV.has(pic(k)) ? ' haspic' : '') + '">' + (MV.has(pic(k)) ? '<div class="onepic">' + MV.svg(pic(k), { live: true }) + '</div>' : '') + '<div><p class="eyebrow">' + esc(eqName(l) || 'Exercise') + '</p><h1 class="withdots"><span>' + esc(name(k)) + '</span>' + (LD.liftById[k] && !LD.liftById[k].removed ? O.dots('lifts', k, name(k), true) : '') + '</h1>' + (l.tip ? '<p class="blurb">' + esc(l.tip) + '</p>' : '') + (loads(l).length ? '<p class="hint">This one loads your ' + loads(l).map(function (m) { return C.muscles[m].toLowerCase(); }).join(' and ') + ', which you are going easy on.</p>' : '') +
-      '<dl class="mlist">' + (l.m.length ? '<div><dt><i style="background:' + B.ramp[4] + '"></i>Main</dt><dd>' + muscleNames(l.m) + '</dd></div>' : '') + (l.h.length ? '<div><dt><i style="background:' + B.ramp[2] + '"></i>Helping</dt><dd>' + muscleNames(l.h) + '</dd></div>' : '') + (l.area ? '<div><dt>Loosens</dt><dd>' + esc(l.area) + '</dd></div>' : '') + '</dl>' + howTo(k, !!C.how[pic(k)]) +
+      '<dl class="mlist">' + (l.m.length ? '<div><dt><i style="background:' + B.ramp[4] + '"></i>Main</dt><dd>' + muscleNames(l.m) + '</dd></div>' : '') + (l.h.length ? '<div><dt><i style="background:' + B.ramp[2] + '"></i>Helping</dt><dd>' + muscleNames(l.h) + '</dd></div>' : '') + (l.area ? '<div><dt>For</dt><dd>' + esc(l.area) + '</dd></div>' : '') + '</dl>' + howTo(k, !!C.how[pic(k)]) +
       (lv && !lv.edit && !lv.ex.some(function (e) { return e.k === k; }) ? '<button class="btn primary" data-act="gym-addthis" data-id="' + esc(k) + '">Add to this workout</button>' : '') + '</div><div class="exbody">' + B.svg('front', { fill: fill }) + B.svg('back', { fill: fill }) + '</div></section>' + tiles + '<div class="cards">' +
       (pts.length ? line('x-weight', 'peak', 'Heaviest set', 'The most weight in a set, each time.', function (p) { return p.x.best.w; }, kg) + line('x-one', 'star', 'One-rep estimate', 'The weight you could probably lift once, judged from sets of 12 or fewer.', function (p) { return p.x.best.one; }, kg) +
         line('x-volume', 'gym', 'Total weight', 'Weight × reps, added up for each workout.', function (p) { return p.x.vol; }, kg) + line('x-reps', 'chart', 'Total reps', 'All your reps in each workout.', function (p) { return sum(p.x.s.filter(working).map(function (s) { return s.r || 0; })); }, cnt(' reps')) +
@@ -891,9 +991,9 @@
     return '<section class="card span2" data-card="session"><header><h3><a class="hlink" href="#/gym">' + U().icon('gym') + ' Workouts<span class="chev">›</span></a></h3></header><div class="mvgym"><div><p class="sub">Sets, weights, timers, muscles and graphs have their own page.</p>' + (done && done.log ? Y.doneLine(D.today()) : Y.startRow()) + '<div class="btnrow"><a class="btn ghost" href="#/gym">Open Workouts</a></div></div><div class="exbody" role="img" aria-label="Muscles worked in the last 7 days">' + B.svg('front', { fill: fill }) + B.svg('back', { fill: fill }) + '</div></div></section>';
   };
   Y.settingsCard = function () {
-    var g = gym(), sw = function (k, label, note) { return '<label class="sw"><span class="nm">' + label + (note ? '<small>' + note + '</small>' : '') + '</span><input type="checkbox" data-gset="' + k + '"' + ((k === 'one' ? g.view !== 'list' : g[k]) ? ' checked' : '') + ' data-key="gset-' + k + '"></label>'; };
-    return '<section class="card" id="gymset"><header><h3>' + U().icon('gym') + ' Workouts</h3></header><div class="fields"><div class="fld"><label for="gset-rest">Usual rest</label><select id="gset-rest" data-gset="rest" data-key="gset-rest">' + restOpts.slice(1).map(function (o) { return '<option value="' + o[0] + '"' + (+o[0] === g.rest ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></div></div>' +
-      sw('one', 'Show one exercise at a time', 'A big picture and one set to think about. Off shows the whole list.') + sw('auto', 'Start the rest timer by itself', 'When you tick a set.') + sw('sound', 'Chime when rest is over', 'A phone stays quiet while it is locked or on silent.') + sw('awake', 'Keep the screen on during a workout', 'On phones that allow it.') +
+    var g = gym(), sw = switchOne;
+    return '<section class="card" id="gymset"><header><h3>' + U().icon('gym') + ' Workouts</h3></header>' +
+      sw('one', 'Show one exercise at a time', 'A big picture and one set to think about. Off shows the whole list.') + '<p class="grp">Timers</p>' + timerFields() + fields(pickOne('rest', 'Rest for exercises that do not say', restOpts.slice(1), true)) + sw('awake', 'Keep the screen on during a workout', 'On phones that allow it.') +
       '<p class="grp">Equipment I have</p><div class="chips wrap">' + Object.keys(C.equipment).filter(function (k) { return k !== 'bodyweight'; }).map(function (k) { var on = g.have.indexOf(k) >= 0; return '<button class="chip' + (on ? ' on' : '') + '" data-act="gym-have" data-v="' + k + '" aria-pressed="' + on + '">' + C.equipment[k] + '</button>'; }).join('') + '</div><p class="hint">Used for “What I have” and for swap suggestions.</p>' +
       '<p class="grp">Go easy on</p><div class="chips wrap">' + Object.keys(C.muscles).map(function (k) { var on = (g.easy || []).indexOf(k) >= 0; return '<button class="chip' + (on ? ' on' : '') + '" data-act="gym-easy" data-v="' + k + '" aria-pressed="' + on + '">' + C.muscles[k] + '</button>'; }).join('') + '</div><p class="hint">Exercises that load these get a small note and are left out of swap suggestions. Nothing is blocked.</p></section>';
   };
@@ -901,5 +1001,5 @@
   LD.actions['gym-easy'] = function (d) { var h = gym().easy || [], i = h.indexOf(d.v); gym().easy = i < 0 ? h.concat([d.v]) : h.filter(function (x) { return x !== d.v; }); S.save(); U().render(); };
   Y.kit = { sound: sound, chime: chime, howTo: howTo, card: card, hist: hist };
   var earlier2 = LD.onChange;
-  LD.onChange = function (el, d) { if (!d.gset) return earlier2(el, d); if (d.gset === 'one') gym().view = el.checked ? 'one' : 'list'; else gym()[d.gset] = el.type === 'checkbox' ? el.checked : +el.value; S.save(); U().render(); return true; };
+  LD.onChange = function (el, d) { if (!d.gset) return earlier2(el, d); if (d.gset === 'one') gym().view = el.checked ? 'one' : 'list'; else gym()[d.gset] = el.type === 'checkbox' ? el.checked : d.gset === 'snd' || d.gset === 'vol' || el.value === '' ? el.value : +el.value; S.save(); U().render(); return true; };
 })();

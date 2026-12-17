@@ -1,4 +1,4 @@
-/* Grove exercise library and ready-made workouts. Content only; the Workouts page itself is js/gym.js.
+/* Grove exercise library. Content only; the Workouts page itself is js/gym.js.
 
    One exercise per line:  id | name | equipment | type | main muscles | helping muscles | cue
    type: w = weight and reps, b = reps with optional added weight, t = time held, c = distance and time
@@ -156,20 +156,6 @@
     return { id: p[0], name: p[1], eq: p[2], type: p[3], m: list(p[4]), h: list(p[5]), tip: p[6] };
   });
 
-  /* Ready-made workouts to start from or copy. ex: [exercise id, sets, reps or seconds] */
-  C.readyMade = [
-    { id: 'full', name: 'Full body basics', blurb: 'One move for every part of you.', ex: [['goblet-squat', 3, 10], ['floor-or-bench-press', 3, 10], ['one-arm-row', 3, 10], ['romanian-deadlift', 3, 10], ['dumbbell-shoulder-press', 2, 10], ['plank', 3, 30]] },
-    { id: 'push', name: 'Push: chest, shoulders, triceps', blurb: 'Everything that presses.', ex: [['floor-or-bench-press', 4, 8], ['dumbbell-shoulder-press', 3, 10], ['push-ups', 3, 12], ['lateral-raise', 3, 12], ['overhead-triceps-extension', 3, 12]] },
-    { id: 'pull', name: 'Pull: back and biceps', blurb: 'Everything that pulls.', ex: [['pull-ups', 4, 5], ['one-arm-row', 3, 10], ['bent-over-row', 3, 8], ['rear-delt-fly', 3, 12], ['biceps-curl', 3, 12]] },
-    { id: 'legs', name: 'Legs and glutes', blurb: 'Squat, hinge, lunge, calves.', ex: [['back-squat', 4, 8], ['romanian-deadlift', 3, 10], ['reverse-lunge', 3, 8], ['glute-bridge', 3, 15], ['calf-raise', 3, 15]] },
-    { id: 'upper', name: 'Upper body', blurb: 'Push and pull in one visit.', ex: [['floor-or-bench-press', 3, 10], ['bent-over-row', 3, 10], ['overhead-press', 3, 8], ['pull-ups', 3, 5], ['hammer-curl', 2, 12], ['triceps-kickback', 2, 12]] },
-    { id: 'lower', name: 'Lower body', blurb: 'A heavier leg day.', ex: [['deadlift', 3, 5], ['goblet-squat', 3, 10], ['split-squat', 3, 8], ['calf-raise', 3, 15], ['dead-bug', 3, 10]] },
-    { id: 'arms', name: 'Arms and shoulders', blurb: 'The fun one.', ex: [['dumbbell-shoulder-press', 3, 10], ['biceps-curl', 3, 12], ['overhead-triceps-extension', 3, 12], ['hammer-curl', 3, 12], ['triceps-kickback', 3, 12], ['lateral-raise', 3, 15]] },
-    { id: 'core', name: 'Abs and core', blurb: 'Fifteen minutes on the floor.', ex: [['dead-bug', 3, 10], ['plank', 3, 40], ['side-plank', 2, 30], ['leg-raise', 3, 10], ['bicycle-crunch', 3, 16]] },
-    { id: 'kb', name: 'One kettlebell', blurb: 'One bell, no changing weights.', ex: [['kettlebell-swing', 4, 15], ['goblet-squat', 3, 12], ['kettlebell-row', 3, 10], ['kettlebell-press', 3, 8], ['russian-twist', 3, 20]] },
-    { id: 'none', name: 'No equipment', blurb: 'Anywhere, any clothes.', ex: [['bodyweight-squat', 3, 15], ['push-ups', 3, 10], ['glute-bridge', 3, 15], ['mountain-climbers', 3, 30], ['superman', 3, 20], ['plank', 3, 30]] },
-    { id: 'cardio', name: 'Easy cardio', blurb: 'Rope, then a walk.', ex: [['skipping', 4, 60], ['walk', 1, 0], ['stretching', 1, 300]] }
-  ];
   /* what the 10-minute minimum fills in when it is opened as a workout */
   C.quickEx = [['goblet-squat', 2, 10], ['push-ups', 2, 10], ['one-arm-row', 2, 10], ['kettlebell-swing', 2, 15]];
 

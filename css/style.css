@@ -852,10 +852,17 @@ button.sprev:hover { color: var(--text); }
 .lbtrack { height: 5px; background: rgba(0, 0, 0, .3); } .lbtrack i { display: block; height: 100%; background: var(--accent); transition: width .5s linear; }
 .lbin { display: flex; align-items: center; gap: 8px; padding: 9px 12px; } .lbin .lbl { color: var(--text2); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .lbin b { font-size: 23px; font-variant-numeric: tabular-nums; line-height: 1; } .lbin .sp { flex: 1; }
 .lbin .btn { min-height: 40px; min-width: 46px; } .lbin a.btn { justify-content: center; white-space: nowrap; }
-body.haslift { padding-bottom: 84px; } body.haslift .toast { bottom: 104px; }
+body.haslift { padding-bottom: 112px; } body.haslift .toast { bottom: 126px; }
+/* it runs the workout: the set being timed, the rest, what is next */
+.lbtop { margin: 0; padding: 9px 14px 0; font-size: 13px; color: var(--text2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .lbtop span { color: var(--text); font-weight: 600; } .lbtop + .lbin { padding-top: 5px; }
+#liftbar .lbin b { font-size: 29px; min-width: 66px; } #liftbar .lbin .btn { min-height: 46px; } #liftbar .ic1 { padding: 0 11px; } #liftbar .ic1 .ic { width: 19px; height: 19px; } #liftbar .primary { min-width: 74px; justify-content: center; }
+.srow.now { box-shadow: inset 3px 0 0 var(--accent); border-radius: 8px; background: color-mix(in srgb, var(--accent) 9%, transparent); } .srow.now .sno { color: var(--accent); }
+@media (max-width: 400px) { #liftbar .lbin { gap: 6px; padding-left: 10px; padding-right: 10px; } #liftbar .lbin .btn { padding-left: 9px; padding-right: 9px; min-width: 42px; } #liftbar .primary { min-width: 64px; } }
 
 .plan .btnrow { margin-top: 10px; align-items: center; } .plan .btnrow .hint { margin: 0; } .ptext { font-size: 14px; color: var(--text2); }
-.rgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 12px; }
+.rgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); gap: 12px; } [data-card="ready-made"] .chips { margin: 2px 0 12px; }
+.rtop { display: flex; gap: 12px; align-items: center; } .rtop .mvt { width: 74px; height: 70px; } .rtop small { display: block; } .ready .rtop b { font-size: 17px; }
+.ready .rkey { flex: none; margin: 8px 0 4px; padding: 8px 11px; border-radius: 10px; background: rgba(13, 22, 17, .4); } .rkey small { display: block; } .rkey a { font-weight: 600; color: var(--accent); } .rkey span { color: var(--text); }
 .ready { display: flex; flex-direction: column; gap: 3px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg2); padding: 12px 14px; } .ready b { font: 600 15.5px var(--serif); } .ready small { color: var(--muted); font-size: 12.5px; } .ready p { font-size: 13.5px; color: var(--text2); flex: 1; margin: 3px 0; } .ready .tagline { color: var(--accent2); } .ready .btnrow { margin-top: 6px; }
 .finder { display: grid; grid-template-columns: 1fr auto auto; gap: 8px; margin: 10px 0 12px; } .finder input { height: 42px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--line2); background: var(--bg2); color: var(--text); font-size: 16px; min-width: 0; } .finder select { height: 42px; min-width: 0; }
 .libhead { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; } .lib .libhead { margin: 0; } .libhead .section-title { flex: 1; } .libhead .section-title::after { display: none; }

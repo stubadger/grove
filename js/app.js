@@ -42,6 +42,7 @@
     gym: 'M4 9.5v5M7 6.5v11M17 6.5v11M20 9.5v5M7 12h10',
     play: 'M8 5.5v13l10-6.5z',
     stop: 'M7 7h10v10H7z',
+    pause: 'M8 6h2.5v12H8zM13.5 6H16v12h-2.5z',
     swap: 'M7 4L3 8l4 4M3 8h14M17 12l4 4-4 4M21 16H7',
     chart: 'M4 20V4M4 20h16M8 16v-5M12 16V8M16 16v-3'
   };
