@@ -64,6 +64,7 @@
       s.xp = {};                                 // overrides for config xp values
       s.custom = { habits: [], chores: [], meals: [], trackers: [], treats: [], areas: [], quests: [], lifts: [], breaks: [] };   // items added by the owner
       s.decor = {};                              // decoration id -> false when hidden
+      s.garden = {};                             // section id -> true or false: its plant stands in the grove picture (absent = the section's own default)
       s.days = {};                               // habit id -> weekdays it applies on (0 = Monday); absent means every day
       s.group = {};                              // habit id -> the card it was moved to (morning, day, evening)
       s.order = [];                              // habit ids in the owner's chosen order
@@ -313,6 +314,9 @@
     },
     setOn: function (kind, id, v) { S.state.settings.enabled[kind][id] = !!v; S.save(); },
     areas: function () { return C.areas.filter(function (a) { return S.isOn('areas', a); }); },
+    /* whether a section's plant stands in the grove picture. Separate from the section being on: a hidden plant still levels up. */
+    inGarden: function (a) { var v = (S.state.settings.garden || {})[a.id]; return v === undefined ? a.garden !== false : !!v; },
+    setGarden: function (id, on) { var s = S.state.settings; s.garden = s.garden || {}; s.garden[id] = !!on; S.save(); },
 
     /* Everything defined: the config lists plus items added in Settings.
        Removed custom items stay findable by id so their past XP still counts. */

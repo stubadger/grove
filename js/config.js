@@ -14,7 +14,7 @@ window.LD = window.LD || {};
 LD.config = {
   appName: 'Grove',
   /* Shown at the bottom of Settings so it is easy to tell which version a device is running. Change it with every publish. */
-  version: '17 December 2026, j',
+  version: '17 December 2026, k',
   /* Where the published copy lives. Used for the link inside phone reminders. */
   siteUrl: 'https://stubadger.github.io/grove/',
 
@@ -69,9 +69,9 @@ LD.config = {
     { id: 'tasks',  name: 'Tasks',    icon: 'list',  plant: 'reed',     color: '#9085e9', on: false, kind: 'tasks',
       blurb: 'Up to three things that matter today.' },
     /* more of life, switched off until wanted. Charts that stack sections show the six biggest and group the rest. */
-    { id: 'mind',   name: 'Mind',     icon: 'cloud', plant: 'fern',     color: '#2aa9bc', on: false,
+    { id: 'mind',   name: 'Mind',     icon: 'cloud', plant: 'fern',     color: '#2aa9bc', on: false, garden: false,   /* garden: false = its plant starts out of the picture */
       blurb: 'Quiet minutes, time outside and how stressed you feel.' },
-    { id: 'health', name: 'Health',   icon: 'heart', plant: 'berry',    color: '#e5606f', on: false,
+    { id: 'health', name: 'Health',   icon: 'heart', plant: 'berry',    color: '#e5606f', on: false, garden: false,
       blurb: 'Tablets, water, weight and the basics of looking after your body.' },
     { id: 'social', name: 'People',   icon: 'people', plant: 'bluebell', color: '#b88ce8', on: false,
       blurb: 'Friends and family: a message, a call, time together.' },

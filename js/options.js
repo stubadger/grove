@@ -322,6 +322,7 @@
     var plant = S.plantOf(a);
     return { title: name, sub: 'A section: its look, its place and everything in it.', html:
       F({ label: 'Switched on', type: 'switch', value: S.isOn('areas', a), set: function (v) { S.setOn('areas', id, v); }, note: 'Off hides the section and keeps its history.' }) +
+      F({ label: 'Show its plant in the picture', type: 'switch', value: S.inGarden(a), set: function (v) { S.setGarden(id, v); }, note: 'Only changes the picture. The section stays as it is.' }) +
       fields(F({ label: 'Name', type: 'text', value: name, len: 24, set: function (v) { S.edit('areas', id, { name: v }); } }),
         F({ label: 'Plant', type: 'select', value: plant, opts: P.list.filter(function (p) { return p[0] === plant || L.plantOK(p[0]); }).map(function (p) { return [p[0], p[1]]; }), set: function (v) { s.plants[id] = v; } }),
         F({ label: 'A line about it', type: 'text', full: true, blank: true, len: 140, value: a.blurb, set: function (v) { S.edit('areas', id, { blurb: v }); } }),

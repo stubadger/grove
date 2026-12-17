@@ -434,6 +434,7 @@ h1, h2, h3, h4, .rank, .brand { font-optical-sizing: auto; }
 .decor.on b { color: var(--text); }
 .decor.on span { color: var(--accent); }
 .decor.on .decoricon { opacity: 1; filter: none; }
+#garden .decor:not(.on) .plantsolo { opacity: .4; filter: saturate(.4); }
 .decor.locked { cursor: default; }
 .decor.locked .decoricon { opacity: .22; filter: grayscale(1) brightness(.7); }
 .decor:not(.locked):hover { border-color: var(--line2); }
@@ -986,7 +987,7 @@ body.hasask { padding-bottom: 206px; } body.hasask .toast { bottom: 220px; }
 .how.about { margin: 4px 0 12px; border: 1px solid var(--line); border-radius: 12px; padding: 2px 14px; background: var(--bg2); } .about dl { margin: 0 0 12px; display: grid; gap: 10px; } .about dt { font-weight: 600; color: var(--text); } .about dd { margin: 1px 0 0; max-width: 70ch; }
 .plans { display: grid; gap: 8px; } .plans .plan { display: flex; align-items: flex-start; gap: 4px; padding: 6px 8px 6px 12px; } .plans .plan details { flex: 1; min-width: 0; } .plans .plan > .btn { margin-top: 7px; } .plans .plan > .dots { margin-top: 5px; min-height: 38px; }
 .plans summary { display: flex; align-items: center; gap: 10px; cursor: pointer; min-height: 46px; list-style: none; } .plans summary::-webkit-details-marker { display: none; } .plans summary b { font: 600 16px var(--serif); } .plans summary small { display: block; color: var(--muted); font-size: 13px; }
-.pn { flex: none; width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; font-size: 13px; color: var(--text2); background: var(--surface2); } .pn:empty { background: none; } .plan.next .pn { background: var(--accent); color: var(--accent-ink); font-weight: 700; }
+.plan .pn { flex: none; width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; font-size: 13px; color: var(--text2); background: var(--surface2); } .plan .pn:empty { background: none; } .plan.next .pn { background: var(--accent); color: var(--accent-ink); font-weight: 700; }
 .plans .plan ol { margin: 6px 0 10px; } .plans .ptext { margin: 4px 0 10px 36px; }
 .strips { margin-top: 14px; border-top: 1px solid var(--line); } .strips .grp { margin: 12px 0 6px; }
 .strip { display: grid; grid-template-columns: repeat(auto-fill, minmax(215px, 1fr)); gap: 8px; } .strip a { display: flex; align-items: center; gap: 10px; text-decoration: none; border-radius: 12px; padding: 4px; background: rgba(13, 22, 17, .35); } .strip a:hover { background: var(--surface2); }

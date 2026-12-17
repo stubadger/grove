@@ -39,7 +39,7 @@
       (sk.known ? 'worked out for ' + esc(sk.zone.split('/').pop().replace(/_/g, ' ')) + ' from your time zone.' : 'estimated from your time zone.') +
       (sk.south ? ' The view faces north, so the sun rises on the right and sets on the left.' : ' The view faces south, so the sun rises on the left and sets on the right.') + '</p>' +
       '<p class="hint">The season changes the trees, the ground, what drifts through the air, and the accent colour of the whole page.</p></section>';
-    return scene + '<div class="cards flow wide">' + tray + U.plantsCard(st) + look + '</div>';
+    return scene + '<div class="cards flow wide">' + U.gardenCard(st) + tray + U.plantsCard(st) + look + '</div>';
   };
   LD.actions.decor = function (d) {
     var dc = S.state.settings.decor;

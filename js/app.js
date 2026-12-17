@@ -485,7 +485,7 @@
     var look = '<section class="card"><header><h3>' + icon('sun') + ' Look and feel</h3></header><div class="fields">' +
       fld('Dashboard name', 'ui', 'name', 'text', ui.name, 'maxlength="24" placeholder="' + esc(C.appName) + '"') + '</div>' +
       check('Animations and celebrations', 'Moving plants and falling leaves, XP pop-ups and the level-up screen.', 'fx') +
-      '<p class="hint">Plants, decorations, the season and the sky are on the <a href="#/grove">Grove page</a>.</p></section>';
+      '<p class="hint">Plants, decorations, the season and the sky are on the <a href="#/grove">Grove page</a>. Which plants show is under <a href="#/settings/garden">Plants in the picture</a>.</p></section>';
 
     var sections = '<section class="card" id="sections"><header><h3>' + icon('leaf') + ' Sections</h3></header><p class="sub">Switch a section on when you are ready for it. Turning one off hides it and keeps its history.</p>' +
       C.areas.filter(function (a) { return !a.removed; }).map(function (a) { return itemRow('areas', a, a.name, a.blurb || '', '', '<span class="dot" style="background:' + a.color + '"></span>'); }).join('') + '<button class="addlink" data-act="opt-add" data-kind="areas">+ Add your own section</button></section>';
@@ -528,8 +528,17 @@
       '<button class="btn" data-act="export">Download backup</button><label class="btn" style="cursor:pointer">Restore backup<input type="file" accept="application/json,.json" data-import hidden></label>' +
       (S.state.demo ? '<button class="btn primary" data-act="demo-clear">Clear demo data</button>' : '<button class="btn ghost" data-act="demo-load">Show demo data</button>') +
       '<button class="btn danger" data-act="reset">Erase everything</button></div>' + LD.more.safetyCopies() + '</section>';
-    return '<h2 class="section-title" style="margin-top:4px">Settings</h2><div class="cards flow wide">' + LD.options.settingsCard() + targets + look + sections + habits + LD.life.settingsCards() + LD.gym.settingsCard() + LD.weather.card() + chores + day + LD.more.remindersCard() + rewards + syncCard() + data + LD.options.deletedCard() + '</div>' +
+    return '<h2 class="section-title" style="margin-top:4px">Settings</h2><div class="cards flow wide">' + LD.options.settingsCard() + targets + look + sections + gardenCard(G.compute()) + habits + LD.life.settingsCards() + LD.gym.settingsCard() + LD.weather.card() + chores + day + LD.more.remindersCard() + rewards + syncCard() + data + LD.options.deletedCard() + '</div>' +
       '<p class="version">' + esc(S.name()) + ' version ' + esc(C.version) + '</p>';
+  }
+  /* which sections have their plant in the picture (on the Grove page and in Settings) */
+  function gardenCard(st) {
+    return '<section class="card" id="garden" data-card="garden"><header><h3>' + icon('sprout') + ' Plants in the picture</h3></header><p class="sub">Tap a plant to take it out of the picture or put it back. Its section stays on, and the plant keeps growing while it is hidden.</p><div class="decorgrid">' +
+      S.areas().map(function (a) {
+        var on = S.inGarden(a), stage = G.stage(G.level(st.areaXP[a.id] || 0, C.xp.areaBase));
+        return '<div class="decw"><button class="decor' + (on ? ' on' : '') + '" data-act="garden" data-id="' + a.id + '" aria-pressed="' + on + '" data-key="gd-' + a.id + '">' +
+          P.single(S.plantOf(a), stage, 52) + '<b>' + esc(a.name) + '</b><span>' + (on ? 'Showing' : 'Hidden') + '</span></button>' + dots('areas', a.id, a.name) + '</div>';
+      }).join('') + '</div></section>';
   }
   /* choose what grows for each section (shown on the Grove page) */
   function plantsCard(st) {
@@ -596,7 +605,7 @@
         sc.innerHTML = P.scene(Math.max(300, Math.floor(sc.clientWidth)), sc.clientHeight || 270, {
           sky: P.sky(sc.dataset.scene === 'auto' ? ui.sky : sc.dataset.scene, ui.hemi, mode === 'banner'), falling: ui.falling,
           season: P.seasonNow(ui.season, ui.hemi), still: !ui.fx, decor: shown, grew: view.grew,
-          items: only ? items.filter(function (i) { return i.id === only; }) : items, banner: mode === 'banner', big: mode === 'grove'
+          items: items.filter(function (i) { return only ? i.id === only : S.inGarden(LD.areaById[i.id]); }), banner: mode === 'banner', big: mode === 'grove'
         });
       });
       view.grew = null;
@@ -704,6 +713,7 @@
     var d = el.dataset;
     switch (d.act) {
       case 'check': view.pop = d.key; (d.key === 'ln-' + d.id ? lastNightAct : act)(function () { S.toggleCheck(d.date, d.id); }, e); break;
+      case 'garden': S.setGarden(d.id, !S.inGarden(LD.areaById[d.id])); render(); break;
       case 'ln-no': lastNightAct(function () { S.toggleNo(d.date, d.id); }, e); break;
       case 'chore': view.pop = d.key; act(function () { S.toggleChore(d.id, d.date); }, e); break;
       case 'workout': act(function () { S.setWorkout(d.date, d.kind); }, e); break;
@@ -851,7 +861,7 @@
 
   /* helpers that pages-more.js and extras.js use */
   LD.ui = { icon: icon, tile: tile, chart: chart, chartCard: chartCard, tableView: tableView, legend: legend, xpBar: xpBar, txt: txt, fmtTime: fmtTime, shift: shift,
-            num: num, toast: toast, render: render, act: act, view: view, phaseNow: phaseNow, copyText: copyText, plantsCard: plantsCard, tickRow: tickRow, dueText: dueText };
+            num: num, toast: toast, render: render, act: act, view: view, phaseNow: phaseNow, copyText: copyText, plantsCard: plantsCard, gardenCard: gardenCard, tickRow: tickRow, dueText: dueText };
 
   window.addEventListener('error', function (e) { if (e.filename && e.filename.indexOf('/js/') >= 0) crash(e.error || e.message); });
   /* On the published site, keep a copy of the app on the device so it opens without a connection (see sw.js). */
