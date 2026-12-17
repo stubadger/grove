@@ -371,7 +371,7 @@ textarea.code { width: 100%; margin-top: 8px; padding: 10px; border-radius: 10px
 .xpfloat { position: absolute; font-weight: 700; color: var(--accent); text-shadow: 0 2px 8px rgba(0, 0, 0, .6); animation: rise 1s ease-out forwards; white-space: nowrap; transform: translate(-50%, -100%); }
 @keyframes rise { from { opacity: 0; margin-top: 0; } 15% { opacity: 1; } to { opacity: 0; margin-top: -46px; } }
 .toast { position: absolute; left: 50%; bottom: 90px; transform: translateX(-50%); background: #0a120d; border: 1px solid var(--accent2); border-radius: 12px; padding: 10px 16px; font-size: 14px; box-shadow: 0 10px 30px rgba(0, 0, 0, .5); animation: toast 3.6s ease forwards; max-width: calc(100vw - 32px); }
-@keyframes toast { from { opacity: 0; bottom: 70px; } 8%, 85% { opacity: 1; bottom: 90px; } to { opacity: 0; bottom: 90px; } }
+@keyframes toast { from { opacity: 0; translate: 0 20px; } 8%, 85% { opacity: 1; translate: 0 0; } to { opacity: 0; translate: 0 0; } }
 .levelup { position: absolute; inset: 0; display: grid; place-items: center; background: rgba(5, 10, 7, .72); pointer-events: auto; animation: fade .25s ease; cursor: pointer; }
 @keyframes fade { from { opacity: 0; } }
 .levelup .lu { text-align: center; padding: 30px 44px; border-radius: 20px; border: 1px solid var(--accent2); background: radial-gradient(circle at 50% 0, #2a4a2c, #132519 70%); box-shadow: 0 0 80px rgba(167, 201, 87, .25); animation: pop .4s cubic-bezier(.2, 1.4, .4, 1); }
@@ -784,7 +784,7 @@ body.sheeton { overflow: hidden; }
 .arr input[type=checkbox]:checked { background: var(--accent2); border-color: var(--accent2); }
 .arr input[type=checkbox]:checked::after { left: 20px; background: #fff; }
 .toast.undo { pointer-events: auto; display: flex; align-items: center; gap: 14px; width: max-content; max-width: calc(100vw - 24px); animation: toastin .25s ease-out both; }
-@keyframes toastin { from { opacity: 0; bottom: 70px; } }
+@keyframes toastin { from { opacity: 0; translate: 0 20px; } }
 @media (max-width: 760px) {
   #sheet { padding: 0; place-items: end stretch; }
   .sheet { max-width: none; max-height: 90vh; max-height: 90dvh; border-radius: 18px 18px 0 0; border-width: 1px 0 0; }
@@ -965,6 +965,15 @@ body.dragging, body.dragging * { cursor: grabbing !important; }
 .exhero .how { max-width: 620px; }
 .lastt { margin: 2px 0 6px; font-size: 14px; color: var(--text2); } .lastt b { color: var(--text); font-weight: 600; } .lastt small { display: block; color: var(--muted); font-size: 13px; }
 .past { margin: 0 0 8px; border-top: 0; padding-top: 0; } .past summary { padding: 4px 0; font-weight: 400; color: var(--accent); } .past ul { list-style: none; margin: 2px 0 6px; padding: 0; } .past li { display: flex; gap: 10px; padding: 5px 0; border-bottom: 1px solid var(--line); } .past li span { flex: none; width: 62px; color: var(--muted); } .past a { color: var(--accent); }
+/* how close to failure: asked once in the bar, kept under the set */
+.lbask { padding: 10px 12px 10px; background: rgba(0, 0, 0, .18); border-bottom: 1px solid var(--line2); } .lbask p { margin: 0 2px 7px; font-size: 13.5px; color: var(--text2); } .lbask p span { color: var(--text); font-weight: 600; }
+.leftrow { display: flex; gap: 6px; } .leftrow .chip { flex: 1 1 0; min-width: 0; min-height: 44px; padding: 6px 4px; justify-content: center; gap: 6px; font-size: 15px; color: var(--text); } .leftrow .chip:first-child { flex-grow: 1.7; } .leftrow i, .sleft i { width: 9px; height: 9px; border-radius: 50%; flex: none; }
+.sleft { grid-column: 2 / -1; justify-self: start; display: inline-flex; align-items: center; gap: 7px; min-height: 34px; padding: 0 6px; border: 0; background: none; color: var(--text2); font-size: 13px; cursor: pointer; } .sleft:hover { color: var(--text); }
+body.hasask { padding-bottom: 206px; } body.hasask .toast { bottom: 220px; }
+/* rest and set length, changed right on the exercise */
+.adj { display: flex; flex-wrap: wrap; gap: 8px 18px; margin: 10px 0 4px; } .adj > div { display: flex; align-items: center; gap: 9px; } .adj label { font-size: 13.5px; color: var(--text2); } .adj span { display: inline-flex; border: 1px solid var(--line2); border-radius: 11px; overflow: hidden; background: var(--bg); }
+.adj button { width: 44px; height: 42px; border: 0; background: none; color: var(--accent); font-size: 21px; line-height: 1; cursor: pointer; } .adj button:hover { background: rgba(255, 255, 255, .06); } .adj input { width: 58px; height: 42px; border: 0; border-radius: 0; background: none; color: var(--text); text-align: center; font-size: 16.5px; font-variant-numeric: tabular-nums; padding: 0; }
+.past li .pw { flex: 1; width: auto; color: var(--text2); } .past li small { display: block; color: var(--muted); font-size: 13px; }
 .strip small.was { display: block; color: var(--text2); }
 .exhero.haspic { grid-template-columns: minmax(240px, 330px) minmax(0, 1fr) auto; }
 .easytag { font-style: normal; font-size: 12px !important; color: #e3b98a; white-space: normal !important; } .easytag::before { content: '· '; color: var(--muted); }

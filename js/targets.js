@@ -116,12 +116,20 @@
   ];
 
   /* the running workout: each can be changed in the Timers panel or in Settings */
+  /* jumps are about speed, so they are never asked how close to failure they were */
+  C.noFail = ['squat-jump', 'broad-jump', 'skater-hops'];
   var g = C.gymDefaults;
   g.flow = true;        /* when a rest ends, the next set starts timing by itself */
   g.gap = 10;           /* seconds to get set up when there is no rest before the next set */
   g.hold = true;        /* timed sets finish by themselves at their target */
-  g.restAll = '';       /* one rest length for everything, or '' to follow each exercise */
+  g.restAll = 150;      /* seconds of rest after every proper set, or '' to follow each exercise */
+  g.rest = 150;
+  g.warmRest = 15;      /* the gap after a warm-up or a stretch */
+  g.turns = false;      /* paired exercises: back to back, or (off) all the sets of one and then the other */
+  g.restBy = {};        /* exercise id -> its own rest, in seconds */
+  g.secsBy = {};        /* exercise id -> how long its timed sets are */
   g.count = true;       /* three short beeps before a timer ends */
+  g.fail = true;        /* ask how many reps were left after each set */
   g.snd = 'chime';
   g.vol = 'normal';
 })();

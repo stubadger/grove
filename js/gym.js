@@ -109,6 +109,18 @@
     return p ? p.name : 'Workout';
   }
   var working = function (s) { return s.y !== 'w'; };   /* warm-ups are kept but never counted */
+  /* how close to failure a set went. s.f: 5 = failure, 4 = one rep left, 3 = two, 2 = three, 1 = four or more; absent = not said */
+  var effort = function (s) { return s.f || (s.y === 'f' ? 5 : 0); };
+  var LEFT = ['', '4 or more reps left', '3 reps left', '2 reps left', '1 rep left', 'To failure'], LEFTS = ['', '4+', '3', '2', '1', 'Failure'];
+  var canFail = function (k, l, s) { return working(s) && !l.area && (l.type === 'w' || l.type === 'b') && C.noFail.indexOf(k) < 0; };
+  var ratedOf = function (list) { return list.filter(function (s) { return working(s) && effort(s); }); };
+  var meanLeft = function (list) { var a = ratedOf(list); return a.length ? sum(a.map(function (s) { return 5 - effort(s); })) / a.length : null; };
+  var leftSay = function (v) { return r1(v) + (r1(v) === 1 ? ' rep' : ' reps'); };
+  function leftLine(list) {   /* one short line for a few sets: Reps left: 2, 1, 0 */
+    var a = list.filter(working), r = ratedOf(a), f = r.length && effort(r[0]); if (!r.length) return '';
+    if (r.length === a.length && a.length > 1 && r.every(function (s) { return effort(s) === f; })) return f === 5 ? 'To failure on every set' : LEFT[f] + ' on every set';
+    return a.length === 1 ? LEFT[f] : 'Reps left: ' + a.map(function (s) { var x = effort(s); return x ? x === 1 ? '4+' : 5 - x : '–'; }).join(', ');
+  }
   var oneRep = function (s) { return s.w && s.r && s.r <= 12 ? (s.r === 1 ? s.w : s.w * (1 + s.r / 30)) : 0; };   /* Epley's estimate; it stops being useful past about 12 reps */
   /* the best of each measure in a list of sets */
   function best(l, list) {
@@ -219,6 +231,7 @@
     var n = new Date();
     lv = { t0: Date.now(), date: D.today(), at: D.hour() * 60 + n.getMinutes(), plan: o.plan || '', kind: o.kind || 'full', name: o.name || 'Workout', ex: o.ex || [] };
     for (var k in (o.more || {})) lv[k] = o.more[k];
+    if (!lv.edit) lv.ex.forEach(function (e) { var v = lift(e.k).type === 't' && byK('secsBy', e.k); if (v) setSecs(e, v); });
     arm = null; keep(); if (!lv.edit) { sound(); stayAwake(); tickOn(); if (flows()) first(); }
     O.close(true); show();
   }
@@ -275,13 +288,47 @@
   document.addEventListener('visibilitychange', function () { if (!document.hidden) { stayAwake(); beat(); } });
 
   /* rest after a set */
-  var restFor = function (e) { var p = planEx(e.k), l = lift(e.k), all = gym().restAll; return e.mine && e.rest != null ? e.rest : all !== '' && all != null ? +all : e.rest != null ? e.rest : l.rest != null ? l.rest : p && p.rest != null ? p.rest : gym().rest; };
+  var light = function (e) { return e.part === 'warm' || !!lift(e.k).area; };   /* warm-ups and stretches: a short gap, never a long rest */
+  var paired = function (e) { return !!(e.ss && gym().turns); };
+  var byK = function (what, k) { var o = gym()[what]; return o && o[k] != null ? o[k] : null; };
+  function setBy(what, k, v) { var o = copy(gym()[what] || {}); if (v == null) delete o[k]; else o[k] = v; gym()[what] = o; S.save(); }
+  var restFor = function (e) { var p = planEx(e.k), l = lift(e.k), all = gym().restAll, own = byK('restBy', e.k); return e.mine && e.rest != null ? e.rest : own != null ? own : light(e) ? +gym().warmRest || 0 : all !== '' && all != null ? +all : e.rest != null ? e.rest : l.rest != null ? l.rest : p && p.rest != null ? p.rest : gym().rest; };
+  /* the rest after set j of e, when the next set belongs to exercise number nx */
+  function gapFor(e, i, j, nx) {
+    var r = restFor(e), w = +gym().warmRest || 0;
+    if (nx !== i ? light(lv.ex[nx]) : /one each side/.test(e.tg || '') && j % 2 === 0) return Math.min(r, w);   /* into a stretch, or only changing sides */
+    return r;
+  }
+  /* the owner's own length for a timed set, kept for next time */
+  function setSecs(e, v) { e.g = { t: v, mine: 1 }; if (e.tg) e.tg = e.tg.replace(/(×\s*)\d+(?:\s*(?:to|-|–)\s*\d+)?\s*(?:seconds|sec\b|minutes?|min\b|s\b)/i, '$1' + v + ' seconds'); }
+  /* about how long a session takes with the rests as they are set now, in minutes */
+  function est(rows) {
+    var t = 0; rows.forEach(function (e) { var l = lift(e.k), sc = scheme(e.sets, l), own = l.type === 't' && byK('secsBy', e.k), two = /each side/.test(e.sets || '') && !/one each side/.test(e.sets || ''); t += sc.n * ((own || sc.t || 35) * (two ? sc.t ? 2 : 1.6 : 1) + (paired(e) ? +gym().gap || 0 : restFor(e))); });
+    var m = t / 60; return m < 20 ? Math.max(1, Math.round(m)) : Math.round(m / 5) * 5;
+  }
+  var estReady = function (r) { return est(r.ex.map(function (x) { return { k: x[0], sets: x[1], rest: x[2] }; })); };
+  LD.actions['gym-adj'] = function (d) {
+    var e = lv && lv.ex[+d.i], now; if (!e) return; now = d.what === 'rest' ? restFor(e) : e.g && e.g.t || 30;
+    adjust(+d.i, d.what, d.what === 'rest' ? now + +d.v * (now + +d.v * 5 < 30 ? 5 : 15) : now + +d.v * 5); paint();
+  };
+  function adjust(i, what, v) {
+    var e = lv.ex[i]; v = Math.round(v);
+    if (what === 'rest') { delete e.mine; setBy('restBy', e.k, Math.max(0, Math.min(900, v))); }
+    else { v = Math.max(5, Math.min(3600, v)); setBy('secsBy', e.k, v); setSecs(e, v); e.s.forEach(function (s) { if (!s.d) delete s.t; }); if (lv.sw && lv.sw.i === i) lv.sw.beep = 0; }
+    keep();
+  }
+  function adjRow(e, i) {
+    if (lv.edit) return '';
+    var one = function (what, label, v, unit) { return '<div><label for="adj-' + what + i + '">' + label + '</label><span><button type="button" data-act="gym-adj" data-what="' + what + '" data-i="' + i + '" data-v="-1" data-key="adj-' + what + i + 'm" aria-label="' + label + ', less">−</button><input id="adj-' + what + i + '" type="text" inputmode="decimal" autocomplete="off" data-gadj="' + what + '|' + i + '" data-key="adj-' + what + i + '" value="' + clock(v) + '"><button type="button" data-act="gym-adj" data-what="' + what + '" data-i="' + i + '" data-v="1" data-key="adj-' + what + i + 'p" aria-label="' + label + ', more">+</button></span></div>'; };
+    return '<div class="adj">' + (lift(e.k).type === 't' && e.g && e.g.t ? one('secs', 'Each set', e.g.t) : '') + one('rest', 'Rest after', restFor(e)) + '</div>';
+  }
+  function moveOn() { var n = lv && due(); if (n && view() === 'one' && lv.cur !== n[0]) { lv.cur = n[0]; lv.hop = 1; keep(); } }   /* the rest is over: show the exercise that comes next */
   function rest(secs) { lv.rest = secs > 0 ? { end: Date.now() + secs * 1000, tot: secs } : null; keep(); bar(); }
   LD.actions['gym-rest'] = function (d) {
     sound(); if (!lv || !lv.rest) return;
     unhold();
     var n = +d.v ? Math.round((lv.rest.end - Date.now()) / 1000 + +d.v) : 0;
-    if (n <= 0) { rest(0); if (flows()) go(); soft(); return; }
+    if (n <= 0) { rest(0); if (flows()) go(); else moveOn(); soft(); return; }
     lv.rest.end = Date.now() + n * 1000; lv.rest.tot = Math.max(lv.rest.tot, n); lv.rest.beep = 0; keep(); bar();
   };
 
@@ -325,7 +372,7 @@
       if (ms <= 0) {
         var late = ms < -4000, on = flows() && ms > -600000; lv.rest = null; keep();
         if (!late) chime();
-        if (on) go(); else bar();
+        if (on) go(); else { moveOn(); bar(); }
         if (late || !on) U().toast(late ? 'Your rest finished a while ago.' + (on ? ' The next set is running.' : ' Carry on when you are ready.') : 'Rest done. Next set when you are ready.');
         soft();
       } else if (sec <= 3 && lv.rest.beep !== sec) { lv.rest.beep = sec; pip(); }
@@ -357,9 +404,20 @@
   function swClock() { var n = ((lv.hold || Date.now()) - lv.sw.t0) / 1000, aim = lv.sw.rang ? 0 : aimOf(lv.sw.i, lv.sw.j); return n < 0 ? [clock(Math.ceil(-n)), 0] : aim ? [clock(Math.ceil(Math.max(0, aim - n))), Math.min(100, n / aim * 100).toFixed(1)] : [clock(Math.floor(n)), 0]; }
   function setName(i, j) { var e = lv.ex[i]; return esc(name(e.k)) + (e.s.length < 2 ? '' : ', ' + (/one each side/.test(e.tg || '') ? j % 2 ? 'other side' : 'first side' : 'set ' + (j + 1) + ' of ' + e.s.length)); }
   /* the bar at the foot of the screen runs the workout: the set being timed, the rest, what is next, or the way back from another page */
+  /* the set just ticked asks once how close to failure it was. It waits, and goes away at the next tick. */
+  function asked() { var o = null; if (lv && !lv.edit && !lv.end) lv.ex.forEach(function (e, i) { e.s.forEach(function (s, j) { if (s.ask && s.d) o = [i, j, s]; }); }); return o; }
+  function unask() { lv.ex.forEach(function (e) { e.s.forEach(function (s) { delete s.ask; }); }); }
+  function leftBtns(i, j, s, panel) {
+    return '<div class="leftrow" role="group" aria-label="How many more reps you could have done">' + [5, 4, 3, 2, 1].map(function (v) { var on = effort(s) === v; return '<button type="button" class="chip' + (on ? ' on' : '') + '" data-act="gym-left" data-i="' + i + '" data-j="' + j + '" data-v="' + v + '"' + (panel ? ' data-panel="1"' : '') + ' aria-pressed="' + on + '" aria-label="' + LEFT[v] + '"><i style="background:' + CH.levels[v - 1] + '"></i>' + LEFTS[v] + '</button>'; }).join('') + '</div>';
+  }
+  LD.actions['gym-left'] = function (d) {
+    var s = lv && at(d).s, v = +d.v; if (!s) return;
+    if (d.panel && effort(s) === v) { delete s.f; if (s.y === 'f') delete s.y; } else { s.f = v; if (s.y === 'f' && v !== 5) delete s.y; }
+    delete s.ask; keep(); if (d.panel) { O.close(true); paint(); } else { bar(); soft(); }
+  };
   function bar() {
-    var el = document.getElementById('liftbar'), onPage = /^#\/gym$/.test(location.hash), st = !lv || lv.edit || lv.end ? '' : lv.hold ? 'hold' : lv.rest ? 'rest' : lv.sw ? 'set' : flows() && lv.ex.length ? 'idle' : '', want = lv && !lv.edit && (st || !onPage), h = '', was = document.activeElement, key = was && was.dataset && was.dataset.key;
-    document.body.classList.toggle('haslift', !!want);
+    var el = document.getElementById('liftbar'), onPage = /^#\/gym$/.test(location.hash), st = !lv || lv.edit || lv.end ? '' : lv.hold ? 'hold' : lv.rest ? 'rest' : lv.sw ? 'set' : flows() && lv.ex.length ? 'idle' : '', ask = asked(), want = lv && !lv.edit && (st || !onPage || ask), h = '', was = document.activeElement, key = was && was.dataset && was.dataset.key;
+    document.body.classList.toggle('haslift', !!want); document.body.classList.toggle('hasask', !!(want && ask));
     if (!want) { if (el) el.remove(); return; }
     if (!el) { el = document.createElement('div'); el.id = 'liftbar'; document.body.appendChild(el); }
     var b = function (act, label, cls, more) { return '<button class="btn sm' + (cls ? ' ' + cls : '') + '" data-act="' + act + '"' + (more || '') + '>' + label + '</button>'; }, main = ' data-key="lb-main"', n, left, say;
@@ -377,7 +435,8 @@
     } else if (st === 'idle') {
       n = due();
       h = top(n ? 'Next: <span>' + setName(n[0], n[1]) + '</span>' : 'Every set is done') + '<div class="lbin"><b data-gel>' + clock(elapsed()) + '</b><span class="sp"></span>' + (n ? tools : '') + open + (n ? b('gym-go-set', U().icon('play') + ' Start set', 'primary', main) : onPage ? b('gym-finish', 'Finish', 'primary', main) : '') + '</div>';
-    } else h = '<div class="lbin"><span class="lbl">' + esc(lv.name) + '</span><b data-gel>' + clock(elapsed()) + '</b><span class="sp"></span><a class="btn sm primary" href="#/gym">Back to it</a></div>';
+    } else if (!onPage) h = '<div class="lbin"><span class="lbl">' + esc(lv.name) + '</span><b data-gel>' + clock(elapsed()) + '</b><span class="sp"></span><a class="btn sm primary" href="#/gym">Back to it</a></div>';
+    if (ask) h = '<div class="lbask"><p><span>' + setName(ask[0], ask[1]) + '.</span> Reps you had left?</p>' + leftBtns(ask[0], ask[1], ask[2]) + '</div>' + h;
     el.innerHTML = h;
     if (key === 'lb-main') { var f = el.querySelector('[data-key="lb-main"]'); if (f) f.focus({ preventScroll: true }); }
   }
@@ -389,24 +448,26 @@
   function ghost(e, j) {
     var l = lift(e.k), from = prevSet(e, j, lastTime(e.k, cut()), true), o = {}, up = null, i;
     for (i = j - 1; i >= 0 && !up; i--) if (e.s[i].d && working(e.s[i]) && working(e.s[j])) up = e.s[i];
-    cols(l).forEach(function (c) { var v = up && up[c] || from && from[c] || e.g && e.g[c] || c === 'w' && l.type === 'w' && working(e.s[j]) && lastWeight(e.k, cut()); if (v) o[c] = v; });
+    cols(l).forEach(function (c) { var v = c === 't' && e.g && e.g.mine && e.g.t || up && up[c] || from && from[c] || e.g && e.g[c] || c === 'w' && l.type === 'w' && working(e.s[j]) && lastWeight(e.k, cut()); if (v) o[c] = v; });
     return o;
   }
   function tickSet(i, j) {
     unhold();
     var e = lv.ex[i], s = e.s[j], l = lift(e.k), g = ghost(e, j), mine = lv.sw && lv.sw.i === i && lv.sw.j === j, ran = mine ? Math.round((Date.now() - lv.sw.t0) / 1000) : 0;
-    if (s.d) { delete s.d; delete s.p; if (lv.last && lv.last[0] === i && lv.last[1] === j) { lv.rest = null; bar(); } keep(); return; }
+    if (s.d) { delete s.d; delete s.p; delete s.ask; delete s.f; if (lv.last && lv.last[0] === i && lv.last[1] === j) { lv.rest = null; bar(); } keep(); return; }
     if (mine && cols(l).indexOf('t') >= 0) { if (lv.sw.side) s.t = aimOf(i, j); else if (ran >= 3) s.t = s.t ? Math.min(s.t, ran) : ran; }   /* ticked within a moment: it was done before the clock started */
     if (!lv.edit) lv.sw = null;
     cols(l).forEach(function (c) { if (s[c] == null && g[c]) s[c] = g[c]; });
     s.d = lv.edit ? 1 : Math.max(1, Math.round(elapsed()));
     if (lv.edit) { keep(); return; }
+    unask(); if (gym().fail && canFail(e.k, l, s) && e.part !== 'warm' && !effort(s)) s.ask = 1;
     var b = bestBefore(e.k, cut()), now = b && merge(b, best(l, e.s.filter(function (x) { return x.d && x !== s; }))), got = beats(l, s, now);
     if (got.length) { s.p = 1; U().toast('New record. ' + name(e.k) + ', ' + got[0][1].toLowerCase() + ': ' + got[0][2]); }
     var left = lv.ex.some(function (x) { return x.s.some(function (y) { return !y.d; }); });
     lv.last = [i, j];
-    if (view() === 'one') { var was = lv.cur; lv.cur = nextUp(i, j); if (lv.cur !== was) lv.hop = 1; }
-    var n = left && due(), secs = left && gym().auto && !(e.ss && n && n[0] !== i) ? restFor(e) : 0;
+    /* Stay on this exercise until its sets are done, and through the long rest after them. Only a short gap shows the next one early, to get set up. */
+    var nx = !left ? i : !paired(e) && !(i && paired(lv.ex[i - 1])) && firstOpen(i) >= 0 ? i : nextUp(i, j), secs = left && gym().auto && !(paired(e) && nx !== i) ? gapFor(e, i, j, nx) : 0;
+    if (view() === 'one') { var was = lv.cur; lv.cur = firstOpen(i) < 0 && secs > 30 ? i : nx; if (lv.cur !== was) lv.hop = 1; }
     if (left && !secs && flows()) ready(); else rest(secs);
     keep();
   }
@@ -431,6 +492,7 @@
   });
   var earlier = LD.onChange;
   LD.onChange = function (el, d) {
+    if (d.gadj) { var aj = d.gadj.split('|'), av = /^\s*0+\s*$/.test(el.value) ? 0 : readTime(el.value), ae = lv && lv.ex[+aj[1]]; if (!ae) return true; if (av != null) adjust(+aj[1], aj[0], av); el.value = clock(aj[0] === 'rest' ? restFor(ae) : ae.g.t); pend = 1; return true; }
     if (d.gs) { var p = d.gs.split('|'), s = lv && lv.ex[+p[0]] && lv.ex[+p[0]].s[+p[1]]; if (s && p[2] === 't') el.value = s.t ? clock(s.t) : ''; if (s && s.d) totals(); return true; }
     if (d.gq !== undefined) return true;
     if (d.gf) {
@@ -452,7 +514,7 @@
   function order() {
     var out = [], i = 0, j, k, g, most;
     while (i < lv.ex.length) {
-      g = [i]; while (lv.ex[i].ss && i < lv.ex.length - 1) g.push(++i); i++;
+      g = [i]; while (paired(lv.ex[i]) && i < lv.ex.length - 1) g.push(++i); i++;
       most = Math.max.apply(null, g.map(function (x) { return lv.ex[x].s.length; }));
       for (j = 0; j < most; j++) for (k = 0; k < g.length; k++) if (lv.ex[g[k]].s[j]) out.push([g[k], j]);
     }
@@ -471,20 +533,24 @@
     var i = Math.max(0, Math.min(lv.ex.length - 1, lv.cur || 0)), e = lv.ex[i], l = lift(e.k), p = pic(e.k), open = -1, hop = lv.hop; lv.cur = i; delete lv.hop;
     e.s.forEach(function (s, j) { if (open < 0 && !s.d) open = j; });
     var turns = lv.sw && lv.sw.i === i && aimOf(i, lv.sw.j) && bothSides(e), other = turns ? !!lv.sw.side : /one each side/.test(e.tg || '') && open % 2 === 1, t = liveTotals(), next = nextUp(i, open < 0 ? e.s.length - 1 : open), after = next !== i ? next : i < lv.ex.length - 1 ? i + 1 : -1, all = t.done >= t.n;
-    if (e.ss && open >= 0) after = i + 1;
+    if (paired(e) && open >= 0) after = i + 1;
     return '<div class="one' + (hop ? ' hop' : '') + '"><div class="segs" role="group" aria-label="Exercises in this workout">' + lv.ex.map(function (x, n) {
-      var d = x.s.filter(function (s) { return s.d; }).length; return '<button class="seg' + (n === i ? ' on' : '') + (x.ss ? ' ss' : '') + '" data-act="gym-go" data-i="' + n + '" aria-label="' + esc(name(x.k)) + ', ' + d + ' of ' + x.s.length + ' sets done"' + (n === i ? ' aria-current="step"' : '') + '><i style="width:' + Math.round(d / Math.max(1, x.s.length) * 100) + '%"></i></button>';
+      var d = x.s.filter(function (s) { return s.d; }).length; return '<button class="seg' + (n === i ? ' on' : '') + (paired(x) ? ' ss' : '') + '" data-act="gym-go" data-i="' + n + '" aria-label="' + esc(name(x.k)) + ', ' + d + ' of ' + x.s.length + ' sets done"' + (n === i ? ' aria-current="step"' : '') + '><i style="width:' + Math.round(d / Math.max(1, x.s.length) * 100) + '%"></i></button>';
     }).join('') + '</div><div class="onegrid"><div class="onepic">' + (MV.has(p) ? MV.svg(p, { live: true, flip: other }) : '<div class="nopic">' + B.svg('front', { fill: function (m) { return B.ramp[l.m.indexOf(m) >= 0 ? 4 : l.h.indexOf(m) >= 0 ? 2 : 0]; } }) + B.svg('back', { fill: function (m) { return B.ramp[l.m.indexOf(m) >= 0 ? 4 : l.h.indexOf(m) >= 0 ? 2 : 0]; } }) + '</div>') + '<span class="pt">' + partOf(i) + '</span>' + (turns || /one each side/.test(e.tg || '') && open >= 0 ? '<span class="ps">' + (other ? 'Other side' : 'First side') + '</span>' : '') + '</div>' +
       '<div class="oneside">' + exCard(e, i, true) + '</div></div>' +
       (all ? '<div class="btnrow onedone"><button class="btn primary big" data-act="gym-finish">All done. Finish the workout</button></div>' : '') +
       '<div class="onenav"><button class="btn ghost" data-act="gym-go" data-i="' + (i - 1) + '"' + (i ? '' : ' disabled') + ' aria-label="Previous exercise">‹</button>' +
-      (after >= 0 && !all ? '<button class="upnext" data-act="gym-go" data-i="' + after + '">' + MV.thumb(pic(lv.ex[after].k)) + '<span><small>' + (e.ss && after === i + 1 ? 'Then straight to' : 'Up next') + '</small><b>' + esc(name(lv.ex[after].k)) + '</b></span></button>' : '<span class="sp"></span>') +
+      (after >= 0 && !all ? '<button class="upnext" data-act="gym-go" data-i="' + after + '">' + MV.thumb(pic(lv.ex[after].k)) + '<span><small>' + (paired(e) && after === i + 1 ? 'Then straight to' : 'Up next') + '</small><b>' + esc(name(lv.ex[after].k)) + '</b></span></button>' : '<span class="sp"></span>') +
       '<button class="btn ghost" data-act="gym-go" data-i="' + (i + 1) + '"' + (i < lv.ex.length - 1 ? '' : ' disabled') + ' aria-label="Next exercise">›</button></div></div>';
   }
   /* Every working set reached the top of the range last time? Then it is time for a little more. */
   function goUp(e, l, prev) {
     if (!prev || !e.tg) return '';
-    var sc = scheme(e.tg, l), top = sc.hi || sc.r, w = prev.s.filter(working); if (!top || l.type === 't' || l.area || w.length < sc.n || !w.every(function (s) { return (s.r || 0) >= top; })) return '';
+    var sc = scheme(e.tg, l), top = sc.hi || sc.r, w = prev.s.filter(working); if (!top || l.type === 't' || l.area || w.length < sc.n) return '';
+    var all = function (fn) { return w.every(fn); }, fail = all(function (s) { return effort(s) === 5; });
+    if (!all(function (s) { return (s.r || 0) >= top; })) return fail ? 'Every set went to failure last time. Stopping one or two reps short works well too.' :
+      w[0].w && all(function (s) { var f = effort(s); return f && f <= 2 && (s.r || 0) >= (sc.r || 0); }) ? 'You had 3 or more reps left on every set last time. Try a little heavier today.' : '';
+    if (fail) return 'You hit ' + top + ' on every set last time, all to failure. The same again today is plenty.';
     return l.type === 'w' && w[0].w ? 'You hit ' + top + ' on every set last time. Try a little heavier today.' : 'You hit ' + top + ' on every set last time. Try the harder version, or add a little weight.';
   }
 
@@ -498,14 +564,14 @@
     if (!prev) return l.type === 'w' ? '<p class="lastt">First time. Put in your weight and reps, and they will be here next time.</p>' : '<p class="lastt">First time.</p>';
     var all = series(e.k).filter(function (p) { return p.d < cut() && p.x.s.length; }).reverse(), say = function (p) { return '<b>' + esc(setsText(l, p.x.s)) + '</b>'; }, day = function (p) { return p.d === D.today() ? 'earlier today' : D.fmt(p.d, short); };
     if (!all.length) return '';
-    return '<p class="lastt">Last time, ' + day(all[0]) + ': ' + say(all[0]) + (all[0].x.note ? '<small>' + esc(all[0].x.note) + '</small>' : '') + '</p>' +
-      (all.length > 1 ? '<details class="how past"><summary>Times before that</summary><ul>' + all.slice(1, 8).map(function (p) { return '<li><span>' + day(p) + '</span> ' + say(p) + '</li>'; }).join('') + '</ul>' + (all.length > 8 ? '<a href="#/gym/x/' + esc(e.k) + '">All ' + all.length + ' times, with graphs</a>' : '') + '</details>' : '');
+    return '<p class="lastt">Last time, ' + day(all[0]) + ': ' + say(all[0]) + (leftLine(all[0].x.s) ? '<small>' + leftLine(all[0].x.s) + '</small>' : '') + (all[0].x.note ? '<small>' + esc(all[0].x.note) + '</small>' : '') + '</p>' +
+      (all.length > 1 ? '<details class="how past"><summary>Times before that</summary><ul>' + all.slice(1, 8).map(function (p) { return '<li><span>' + day(p) + '</span> <span class="pw">' + say(p) + (leftLine(p.x.s) ? '<small>' + leftLine(p.x.s) + '</small>' : '') + '</span></li>'; }).join('') + '</ul>' + (all.length > 8 ? '<a href="#/gym/x/' + esc(e.k) + '">All ' + all.length + ' times, with graphs</a>' : '') + '</details>' : '');
   }
   function exCard(e, i, big) {
     var l = lift(e.k), c = cols(l), prev = lastTime(e.k, cut()), n = 0, run = lv.sw && lv.sw.i === i, timed = l.type === 't', nm = name(e.k), all = e.s.length && e.s.every(function (s) { return s.d; });
     var sides = /one each side/.test(e.tg || ''), up = goUp(e, l, prev);
-    return '<div class="lex' + (all ? ' complete' : '') + (e.ss ? ' ss' : '') + '"><header>' + (big === true ? '' : '<a class="lpic" href="#/gym/x/' + esc(e.k) + '" tabindex="-1">' + MV.thumb(pic(e.k)) + '</a>') + '<a href="#/gym/x/' + esc(e.k) + '">' + esc(nm) + '</a>' + O.dots('liveex', i, nm, true) + '</header>' + (e.tg ? '<p class="ltg">' + esc(e.tg) + (big === true && l.tip ? ' <span>' + esc(l.tip) + '</span>' : '') + '</p>' : '') +
-      '<p class="sub">' + [what(l), e.ss ? 'No rest before the next one' : ''].filter(Boolean).join(' · ') + '</p>' + pastLine(e, l, prev) + (up ? '<p class="goup">' + U().icon('peak') + ' ' + up + '</p>' : '') + (e.note ? '<p class="lnote">' + esc(e.note) + '</p>' : '') +
+    return '<div class="lex' + (all ? ' complete' : '') + (paired(e) ? ' ss' : '') + '"><header>' + (big === true ? '' : '<a class="lpic" href="#/gym/x/' + esc(e.k) + '" tabindex="-1">' + MV.thumb(pic(e.k)) + '</a>') + '<a href="#/gym/x/' + esc(e.k) + '">' + esc(nm) + '</a>' + O.dots('liveex', i, nm, true) + '</header>' + (e.tg ? '<p class="ltg">' + esc(e.tg) + (big === true && l.tip ? ' <span>' + esc(l.tip) + '</span>' : '') + '</p>' : '') +
+      '<p class="sub">' + [what(l), paired(e) ? 'No rest before the next one' : ''].filter(Boolean).join(' · ') + '</p>' + pastLine(e, l, prev) + (up ? '<p class="goup">' + U().icon('peak') + ' ' + up + '</p>' : '') + (e.note ? '<p class="lnote">' + esc(e.note) + '</p>' : '') +
       '<div class="sets c' + c.length + (timed ? ' timed' : '') + '"><div class="srow head"><span>Set</span><span>Last time</span>' + c.map(function (x) { return '<span>' + (x === 'w' && l.type === 'b' ? '+kg' : HEAD[x]) + '</span>'; }).join('') + (timed ? '<span></span>' : '') + '<span>Done</span></div>' +
       e.s.map(function (s, j) {
         var g = ghost(e, j), p = prevSet(e, j, prev), lab = TYPE[s.y] || (sides ? ++n % 2 ? 'L' : 'R' : ++n), id = i + '|' + j, go = run && lv.sw.j === j;
@@ -515,8 +581,9 @@
             var v = s[x], gh = g[x], t = x === 't';
             return '<input ' + 'type="text" inputmode="' + (x === 'r' ? 'numeric' : 'decimal') + '"' + ' data-gs="' + id + '|' + x + '" data-key="gs-' + id + x + '" value="' + (v ? t ? clock(v) : v : '') + '" placeholder="' + (gh ? t ? clock(gh) : gh : t ? '0:00' : x === 'w' && l.type === 'b' ? '0' : '–') + '" aria-label="' + esc(nm) + ', set ' + (j + 1) + ', ' + { w: 'kilograms', r: 'reps', t: 'time', m: 'kilometres' }[x] + '" autocomplete="off">';
           }).join('') + (timed ? '<button class="ssw' + (go ? ' on' : '') + '" data-act="gym-sw" data-i="' + i + '" data-j="' + j + '" data-key="sw-' + id + '" aria-label="' + (go ? 'Stop the stopwatch' : 'Start the stopwatch') + '">' + U().icon(go ? 'stop' : 'play') + '</button>' : '') +
-          '<button class="stick" role="checkbox" aria-checked="' + !!s.d + '" data-act="gym-tick" data-i="' + i + '" data-j="' + j + '" data-key="gt-' + id + '" aria-label="Set ' + (j + 1) + ' done">' + (s.p ? U().icon('star') : U().icon('check')) + '</button></div>';
-      }).join('') + '</div><button class="addlink" data-act="gym-addset" data-i="' + i + '">+ Add a set</button>' + howTo(e.k, false) + '</div>';
+          '<button class="stick" role="checkbox" aria-checked="' + !!s.d + '" data-act="gym-tick" data-i="' + i + '" data-j="' + j + '" data-key="gt-' + id + '" aria-label="Set ' + (j + 1) + ' done">' + (s.p ? U().icon('star') : U().icon('check')) + '</button>' +
+          (s.d && canFail(e.k, l, s) && (effort(s) || gym().fail && e.part !== 'warm') ? '<button class="sleft" data-act="opt" data-kind="liveset" data-id="' + id + '">' + (effort(s) ? '<i style="background:' + CH.levels[effort(s) - 1] + '"></i>' + LEFT[effort(s)] : '+ Reps left') + '</button>' : '') + '</div>';
+      }).join('') + '</div>' + adjRow(e, i) + '<button class="addlink" data-act="gym-addset" data-i="' + i + '">+ Add a set</button>' + howTo(e.k, false) + '</div>';
   }
   function livePanel() {
     var t = liveTotals(), ui = U();
@@ -553,7 +620,7 @@
   LD.actions['gym-tickall'] = function () { lv.ex.forEach(function (e) { e.s.forEach(function (s, j) { if (!s.d) { var g = ghost(e, j); cols(lift(e.k)).forEach(function (c) { if (s[c] == null && g[c]) s[c] = g[c]; }); s.d = 1; } }); }); keep(); paint(); };
   function doneLog() {
     return lv.ex.map(function (e) {
-      var x = { k: e.k, s: e.s.filter(function (s) { return s.d; }).map(function (s) { var c = {}; ['w', 'r', 't', 'm', 'y'].forEach(function (f) { if (s[f]) c[f] = s[f]; }); return c; }) };
+      var x = { k: e.k, s: e.s.filter(function (s) { return s.d; }).map(function (s) { var c = {}; ['w', 'r', 't', 'm', 'y', 'f'].forEach(function (f) { if (s[f]) c[f] = s[f]; }); return c; }) };
       if (e.note) x.n = e.note; return x;
     }).filter(function (x) { return x.s.length; });
   }
@@ -610,36 +677,45 @@
   function redo(fn) { return function (v) { fn(v); keep(); }; }
   K.KIND.liveset = function (id) {
     if (!lv) return null; var p = id.split('|'), e = lv.ex[+p[0]], s = e && e.s[+p[1]]; if (!s) return null;
-    return { title: 'Set ' + (+p[1] + 1) + ', ' + name(e.k), html: fields(F({ label: 'Kind of set', type: 'select', full: true, value: s.y || '', opts: TYPES, set: redo(function (v) { if (v) s.y = v; else delete s.y; }) })) +
-      K.btns(Btn('Copy this set', function () { var c = copy(s); delete c.d; delete c.p; e.s.splice(+p[1] + 1, 0, c); if (lv.sw && lv.sw.i === +p[0] && lv.sw.j > +p[1]) lv.sw.j++; keep(); O.close(true); paint(); }), Btn('Remove this set', function () { e.s.splice(+p[1], 1); lv.sw = null; keep(); O.close(true); paint(); }, 'danger')) };
+    return { title: 'Set ' + (+p[1] + 1) + ', ' + name(e.k), html: fields(F({ label: 'Kind of set', type: 'select', full: true, value: s.y || '', opts: TYPES.filter(function (t) { return t[0] !== 'f' || s.y === 'f'; }), set: redo(function (v) { if (v) s.y = v; else delete s.y; }) })) +
+      (canFail(e.k, lift(e.k), s) ? K.group('How many more reps could you have done?', leftBtns(+p[0], +p[1], s, true)) : '') +
+      K.btns(Btn('Copy this set', function () { var c = copy(s); delete c.d; delete c.p; delete c.f; delete c.ask; e.s.splice(+p[1] + 1, 0, c); if (lv.sw && lv.sw.i === +p[0] && lv.sw.j > +p[1]) lv.sw.j++; keep(); O.close(true); paint(); }), Btn('Remove this set', function () { e.s.splice(+p[1], 1); lv.sw = null; keep(); O.close(true); paint(); }, 'danger')) };
   };
   var restOpts = [['', 'Usual'], ['0', 'No rest timer'], ['30', '30 seconds'], ['45', '45 seconds'], ['60', '1 minute'], ['75', '1:15'], ['90', '1:30'], ['120', '2 minutes'], ['150', '2:30'], ['180', '3 minutes'], ['240', '4 minutes'], ['300', '5 minutes']];
   var pickOne = function (key, label, opts, full) { var v = gym()[key]; return '<div class="fld' + (full ? ' full' : '') + '"><label for="gs-' + key + '">' + label + '</label><select id="gs-' + key + '" data-gset="' + key + '" data-key="gset-' + key + '">' + opts.map(function (o) { return '<option value="' + o[0] + '"' + (String(o[0]) === String(v == null ? '' : v) ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></div>'; };
   var switchOne = function (key, label, note) { var g = gym(); return '<label class="sw"><span class="nm">' + label + (note ? '<small>' + note + '</small>' : '') + '</span><input type="checkbox" data-gset="' + key + '"' + ((key === 'one' ? g.view !== 'list' : g[key]) ? ' checked' : '') + ' data-key="gset-' + key + '"></label>'; };
   /* the timer settings, shared by the Timers panel and the Settings page */
   function timerFields() {
-    return fields(pickOne('restAll', 'Rest between sets', [['', 'As each exercise says']].concat(restOpts.slice(1)), true), pickOne('gap', 'Time to get set up', [[0, 'None'], [5, '5 seconds'], [10, '10 seconds'], [15, '15 seconds'], [20, '20 seconds'], [30, '30 seconds']], true)) +
+    return fields(pickOne('restAll', 'Rest between sets', [['', 'As each exercise says']].concat(restOpts.slice(1)), true), pickOne('warmRest', 'After warm-ups and stretches', [[0, 'None'], [10, '10 seconds'], [15, '15 seconds'], [20, '20 seconds'], [30, '30 seconds'], [45, '45 seconds']], true), pickOne('gap', 'Time to get set up', [[0, 'None'], [5, '5 seconds'], [10, '10 seconds'], [15, '15 seconds'], [20, '20 seconds'], [30, '30 seconds']], true)) +
       K.hint('Getting set up is used when there is no rest before the next set.') +
-      switchOne('auto', 'Start the rest when I tick a set') + switchOne('flow', 'Start the next set when the rest ends') + switchOne('hold', 'End timed sets at their target', 'Off lets you hold for longer.') +
+      (Object.keys(gym().restBy || {}).length ? '<div class="btnrow"><button type="button" class="btn sm" data-act="gym-samerest">Use these rests for every exercise again</button></div>' : '') +
+      switchOne('turns', 'Take turns between paired exercises', 'Two exercises back to back, then one rest. Shorter workouts. Off finishes all the sets of one first.') + switchOne('auto', 'Start the rest when I tick a set') + switchOne('flow', 'Start the next set when the rest ends') + switchOne('hold', 'End timed sets at their target', 'Off lets you hold for longer.') +
+      switchOne('fail', 'Ask how many reps I had left', 'One tap after a set, for the close-to-failure graphs. You can always ignore it.') +
       '<p class="grp">Sound</p>' + switchOne('sound', 'Play a sound when a timer ends', 'A phone stays quiet while it is locked or on silent.') + switchOne('count', 'Beep for the last three seconds') +
       fields(pickOne('snd', 'Sound', Object.keys(SOUNDS).map(function (k) { return [k, SOUNDS[k][0]]; })), pickOne('vol', 'How loud', [['quiet', 'Quiet'], ['normal', 'Normal'], ['loud', 'Loud']])) + '<div class="btnrow"><button type="button" class="btn sm" data-act="gym-hear">' + U().icon('play') + ' Hear it</button></div>';
+  }
+  LD.actions['gym-samerest'] = function () { gym().restBy = {}; S.save(); U().toast('Every exercise follows these rests again.'); U().render(); if (document.querySelector('.sheet')) K.draw(); };
+  /* this exercise's own rest, kept for next time */
+  function restPick(e, label) {
+    var v = byK('restBy', e.k), o = [['', 'Same as the others']].concat(restOpts.slice(1)); if (v != null && !o.some(function (x) { return x[0] === String(v); })) o.push([String(v), clock(v)]);
+    return F({ label: label, type: 'select', full: true, value: v == null ? '' : String(v), opts: o, set: redo(function (x) { delete e.mine; setBy('restBy', e.k, x === '' ? null : +x); }) });
   }
   LD.actions['gym-hear'] = function () { sound(); if (!gym().sound) U().toast('The sound is switched off.'); chime(); };
   K.KIND.timers = function () {
     var e = lv && !lv.edit && lv.ex[lv.cur || 0];
     return { title: 'Timers', sub: 'Changes count straight away.', html:
       (lv && lv.rest ? K.group('Make this rest', '<div class="chips wrap">' + [30, 45, 60, 90, 120, 180].map(function (v) { return '<button type="button" class="chip" data-act="gym-setrest" data-v="' + v + '">' + clock(v) + '</button>'; }).join('') + '</div>') : '') +
-      (e ? fields(F({ label: 'After ' + name(e.k) + ', this workout only', type: 'select', full: true, value: e.mine && e.rest != null ? String(e.rest) : '', opts: [['', 'Same as below']].concat(restOpts.slice(1)), set: redo(function (v) { if (v === '') delete e.mine; else { e.rest = +v; e.mine = 1; } }) })) : '') + timerFields() };
+      (e ? fields(restPick(e, 'Rest after ' + name(e.k))) : '') + timerFields() };
   };
   K.KIND.liveex = function (id) {
     if (!lv) return null; var i = +id, e = lv.ex[i], l = e && lift(e.k); if (!e) return null;
     var move = function (how, other) { var a = lv.ex.map(function (_, k) { return String(k); }), o = K.shuffle(a, a, String(i), how, other); lv.ex = o.map(function (k) { return lv.ex[+k]; }); lv.sw = null; i = lv.ex.indexOf(e); keep(); };
     return { title: name(e.k), sub: 'In this workout. ' + (l.tip ? esc(l.tip) : ''), html:
       K.btns(Btn('Swap for another', function () { picker({ title: 'Swap ' + name(e.k) + ' for', one: true, like: l, have: lv.ex.map(function (x) { return x.k; }), done: function (list) { var left = e.s.filter(function (s) { return s.d; }); if (left.length) { lv.ex.splice(i + 1, 0, entryFor(list[0], Math.max(1, e.s.length - left.length))); e.s = left; } else { var ne = entryFor(list[0], e.s.length), nl = lift(list[0]); if (e.g && nl.type === l.type) { ne.g = e.g; ne.tg = e.tg; } ['part', 'ss', 'rest'].forEach(function (x) { if (e[x] != null) ne[x] = e[x]; }); lv.ex[i] = ne; } lv.sw = null; keep(); O.close(true); U().render(); } }); }),
-        Btn('Add a warm-up set', function () { e.s.unshift({ y: 'w' }); if (lv.sw && lv.sw.i === i) lv.sw.j++; keep(); O.close(true); paint(); }), Btn('Tick every set', function () { e.s.forEach(function (s, j) { if (!s.d) tickSet(i, j); }); lv.sw = null; rest(0); O.close(true); paint(); })) +
+        Btn('Add a warm-up set', function () { e.s.unshift({ y: 'w' }); if (lv.sw && lv.sw.i === i) lv.sw.j++; keep(); O.close(true); paint(); }), Btn('Tick every set', function () { e.s.forEach(function (s, j) { if (!s.d) tickSet(i, j); }); unask(); lv.sw = null; rest(0); O.close(true); paint(); })) +
       fields(F({ label: 'Note', type: 'text', full: true, blank: true, len: 140, value: e.note, hold: 'Seat height, grip, how it felt', set: redo(function (v) { if (v) e.note = v; else delete e.note; }) }),
-        F({ label: 'Rest after a set', type: 'select', value: e.rest == null ? '' : String(e.rest), opts: restOpts, set: redo(function (v) { if (v === '') { delete e.rest; delete e.mine; } else { e.rest = +v; e.mine = 1; } }) })) +
-      (i < lv.ex.length - 1 ? F({ label: 'Take turns with the next one', type: 'switch', value: !!e.ss, set: redo(function (v) { if (v) e.ss = 1; else delete e.ss; }), note: 'Go straight to the next exercise, with no rest in between.' }) : '') +
+        restPick(e, 'Rest after a set')) +
+      (gym().turns && i < lv.ex.length - 1 ? F({ label: 'Take turns with the next one', type: 'switch', value: !!e.ss, set: redo(function (v) { if (v) e.ss = 1; else delete e.ss; }), note: 'Go straight to the next exercise, with no rest in between.' }) : '') +
       K.place(lv.ex.map(function (x, k) { return { id: String(k), name: name(x.k) }; }), String(i), 'exercises', move) +
       K.group('More', K.btns(Btn('Everything about this exercise', function () { O.close(true); location.hash = '#/gym/x/' + e.k; }), Btn('Take it out', function () { lv.ex.splice(i, 1); lv.sw = null; keep(); O.close(true); U().render(); }, 'danger'))) };
   };
@@ -756,7 +832,7 @@
         F({ label: 'Sets and reps', type: 'text', blank: true, len: 50, value: e.sets, set: ed('sets'), note: 'Like 3 × 10, or 3 × 8 to 12. The first number is how many sets are laid out for you.' }), F({ label: 'Equipment', type: 'text', blank: true, len: 50, value: e.kit, set: ed('kit') }),
         F({ label: 'Part of the workout', type: 'select', value: e.part || '', opts: [['', 'Not set'], ['warm', PART.warm], ['main', PART.main], ['end', PART.end]], set: function (v) { ed('part')(v || undefined); } }), F({ label: 'Rest after a set', type: 'select', value: e.rest == null ? '' : String(e.rest), opts: restOpts, set: function (v) { ed('rest')(v === '' ? undefined : +v); } }),
         F({ label: 'In which workout', type: 'select', value: pid, opts: C.workouts.plans.filter(function (x) { return x.id === pid || !x.exercises.some(function (y) { return y.k === k; }); }).map(function (x) { return [x.id, x.name]; }), set: function (v) { if (v === pid) return; K.plansEdit(function (ps) { var r = row(ps), a = K.one(ps, pid).exercises, b = K.one(ps, v); a.splice(a.indexOf(r), 1); b.exercises = b.exercises.filter(function (x) { return x.k !== k; }); b.exercises.push(r); }); pid = v; } })) +
-      F({ label: 'Take turns with the next one', type: 'switch', value: !!e.ss, set: function (v) { ed('ss')(v ? 1 : undefined); }, note: 'Go straight to the next exercise and rest after both.' }) +
+      (gym().turns ? F({ label: 'Take turns with the next one', type: 'switch', value: !!e.ss, set: function (v) { ed('ss')(v ? 1 : undefined); }, note: 'Go straight to the next exercise and rest after both.' }) : '') +
       K.place(p.exercises.map(function (x) { return { id: x.k, name: x.name }; }), k, 'in this workout', function (how, other) {
         K.plansEdit(function (ps) { var q = K.one(ps, pid), by = {}, all = q.exercises.map(function (x) { by[x.k] = x; return x.k; }), peers = q.exercises.filter(function (x) { return !x.removed; }).map(function (x) { return x.k; }); q.exercises = K.shuffle(all, peers, k, how, other).map(function (x) { return by[x]; }); });
       }) + K.group('More', K.btns(Btn('Swap for another', function () {
@@ -845,6 +921,7 @@
     var ser = C.bodyParts.map(function (p, i) { return { id: p.id, name: p.name, color: p.color, values: pw.map(function (x) { return r1(x[i]); }) }; });
     out += card('gym-sets', ui.chartCard(ui.icon('chart') + ' Sets by body part', 'What each week was made of. One exercise can count for two parts, so the total is higher than the sets you did.', function (w) { return CH.stacked(w, { name: 'Sets by body part', series: ser, labels: wl, tips: tips, height: 220 }); },
       { head: ['Week of'].concat(C.bodyParts.map(function (p) { return p.name; })), rows: ws.map(function (_, i) { return [wl[i]].concat(pw[i].map(function (v) { return String(r1(v)); })); }).reverse() }, ui.legend(C.bodyParts.map(function (p) { return [p.name, p.color]; }))));
+    out += failCards(per, wl, tips, ws);
     /* each workout on its own */
     var ten = all.filter(function (h) { return h.secs || h.vol; }).slice(-20);
     if (ten.length > 1) {
@@ -863,6 +940,28 @@
     var dx = CH.countAxis(Math.max.apply(null, wd.concat([1])));
     out += card('gym-weekday', ui.chartCard(ui.icon('sun') + ' Your workout days', 'Workouts on each day of the week, over the last 12 weeks.', function (w) { return CH.bars(w, { name: 'Workouts', values: wd, labels: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'], tips: D.dayNames, color: col, max: dx.max, tickN: dx.n }); }, { head: ['Day', 'Workouts'], rows: D.dayNames.map(function (n, i) { return [n, String(wd[i])]; }) }));
     return out + strength() + records();
+  }
+  /* how close to failure: by week, by workout, by body part and by exercise */
+  function failCards(per, wl, tips, ws) {
+    var ui = U(), col = color(), all = hist(), setsOf = function (hs) { return ratedOf(exOf(hs).reduce(function (a, x) { return a.concat(x.s); }, [])); };
+    if (!setsOf(all).length) return empty('gym-fail', 'How close to failure', gym().fail ? 'After a set, tap how many more reps you could have done. Your graphs start here.' : 'This is switched off. Turn on “Ask how many reps I had left” in the workout settings to start it.');
+    var N = ['4 or more left', '3 left', '2 left', '1 left', 'Failure'], wk = per.map(setsOf), count = function (list, f) { return list.filter(function (s) { return effort(s) === f; }).length; };
+    var ser = N.map(function (n, i) { return { id: 'f' + i, name: n, color: CH.levels[i], values: wk.map(function (a) { return count(a, i + 1); }) }; });
+    var m30 = setsOf(since(30)), f30 = count(m30, 5), out = card('gym-fail', ui.chartCard(ui.icon('pulse') + ' How close to failure', 'Sets you rated each week, by how many more reps you could have done.' + (m30.length ? ' In the last 30 days ' + f30 + ' of ' + m30.length + ' went to failure.' : ''), function (w) { return CH.stacked(w, { name: 'Sets by reps left', series: ser, labels: wl, tips: tips, height: 220 }); },
+      { head: ['Week of'].concat(N), rows: ws.map(function (_, i) { return [wl[i]].concat(ser.map(function (s) { return String(s.values[i]); })); }).reverse() }, ui.legend(N.map(function (n, i) { return [n, CH.levels[i]]; }))));
+    var ses = all.map(function (h) { return { h: h, a: setsOf([h]) }; }).filter(function (x) { return x.a.length; }).slice(-20);
+    if (ses.length > 1) out += card('gym-left', ui.chartCard(ui.icon('chart') + ' Reps left, workout by workout', 'The average for each of your last ' + ses.length + ' rated workouts. Lower is closer to failure.', function (w) { return CH.line(w, { name: 'Average reps left', values: ses.map(function (x) { return r1(meanLeft(x.a)); }), labels: ses.map(function (x) { return D.fmt(x.h.d, short); }), tips: ses.map(function (x) { return D.fmt(x.h.d) + ': ' + x.h.name; }), color: col, max: 4, fmt: leftSay }); },
+      { head: ['Day', 'Workout', 'Sets rated', 'To failure', 'Average left'], rows: ses.map(function (x) { return [D.fmt(x.h.d), x.h.name, String(x.a.length), String(count(x.a, 5)), leftSay(meanLeft(x.a))]; }).reverse() }));
+    /* hard sets: three reps left or closer */
+    var ex30 = exOf(since(30)), only = function (min) { return ex30.map(function (x) { return { l: x.l, n: ratedOf(x.s).filter(function (s) { return effort(s) >= min; }).length }; }); };
+    var hard = parts(only(2)), rated = parts(only(1)), fails = parts(only(5)), rows = C.bodyParts.map(function (p, i) { return { label: p.name, v: r1(hard[i]), note: 'of ' + r1(rated[i]) + ' rated, ' + r1(fails[i]) + ' to failure' }; });
+    if (m30.length) out += card('gym-hard', ui.chartCard(ui.icon('star') + ' Hard sets by body part', 'Sets that got to 3 reps left or closer in the last 30 days. These are the ones that build the most.', function (w) { return CH.hbars(w, { name: 'Hard sets', color: col, rows: rows, fmt: function (v) { return String(v); } }); },
+      { head: ['Body part', 'Hard sets', 'Rated', 'To failure'], rows: rows.map(function (r, i) { return [r.label, String(r.v), String(r1(rated[i])), String(r1(fails[i]))]; }) }));
+    var by = {}; ex30.forEach(function (x) { var a = ratedOf(x.s); if (a.length) by[x.k] = (by[x.k] || []).concat(a); });
+    var er = Object.keys(by).sort(function (a, b) { return by[b].length - by[a].length; }).slice(0, 10).map(function (k) { return { label: name(k), v: r1(meanLeft(by[k])), note: 'left on average, ' + by[k].length + (by[k].length === 1 ? ' set' : ' sets'), n: by[k].length, f: count(by[k], 5) }; }).sort(function (a, b) { return a.v - b.v; });
+    if (er.length) out += card('gym-left-ex', ui.chartCard(ui.icon('list') + ' Reps left by exercise', 'Your most rated exercises in the last 30 days, closest to failure first. A short bar means little left.', function (w) { return CH.hbars(w, { name: 'Reps left', color: col, max: 4, rows: er, fmt: function (v) { return String(v); } }); },
+      { head: ['Exercise', 'Average left', 'Sets rated', 'To failure'], rows: er.map(function (r) { return [r.label, leftSay(r.v), String(r.n), String(r.f)]; }) }));
+    return out;
   }
   /* a small chart per exercise: weight if it has one, else reps, time or distance */
   function measure(l, b) { return b.w ? ['w', ' kg', 'Heaviest set'] : b.r ? ['r', ' reps', 'Most reps'] : b.m ? ['m', ' km', 'Distance'] : ['t', '', 'Longest']; }
@@ -888,7 +987,7 @@
   function facts(h) { return [h.secs ? mins(h.secs) : '', h.vol ? num(h.vol) + ' kg' : '', h.sets ? h.sets + (h.sets === 1 ? ' set' : ' sets') : '', h.prs.length ? h.prs.length + (h.prs.length === 1 ? ' record' : ' records') : ''].filter(Boolean).join(' · '); }
   function startPanel() {
     var id = upNext(), p = K.one(C.workouts.plans, id), done = S.day(D.today()).workout, all = hist(), last = all.filter(function (h) { return h.w.plan === id; }).pop();
-    return '<section class="live start" id="live"><div class="livehead"><div class="lt1"><p class="eyebrow">' + (done ? 'Today’s is logged. Next up' : 'Next up') + '</p><h2 class="withdots"><span>' + esc(p.name) + '</span>' + O.dots('plans', id, p.name, true) + '</h2><p class="sub">' + (p.focus ? esc(p.focus) + '. ' : p.exercises.length ? '' : 'No exercises in it yet.') + (p.minutes ? 'About ' + p.minutes + ' minutes.' : '') + (last ? ' Last done ' + D.fmt(last.d) + (last.secs ? ' in ' + mins(last.secs) : '') + '.' : '') + '</p></div></div>' +
+    return '<section class="live start" id="live"><div class="livehead"><div class="lt1"><p class="eyebrow">' + (done ? 'Today’s is logged. Next up' : 'Next up') + '</p><h2 class="withdots"><span>' + esc(p.name) + '</span>' + O.dots('plans', id, p.name, true) + '</h2><p class="sub">' + (p.focus ? esc(p.focus) + '. ' : p.exercises.length ? '' : 'No exercises in it yet.') + (p.exercises.length ? 'About ' + est(p.exercises) + ' minutes.' : '') + (last ? ' Last done ' + D.fmt(last.d) + (last.secs ? ' in ' + mins(last.secs) : '') + '.' : '') + '</p></div></div>' +
       '<div class="btnrow"><button class="btn primary big" data-act="gym-start" data-id="' + id + '" data-key="g-start">' + U().icon('play') + ' Start workout</button><button class="btn" data-act="gym-start" data-kind="min">10-minute one</button><button class="btn" data-act="gym-start" data-kind="empty">Empty workout</button><button class="btn ghost" data-act="gym-past">Log an earlier one</button></div>' + strip(p) +
       '<div class="orstart"><span>Or start</span><div class="chips">' + C.workouts.plans.filter(function (x) { return x.id !== id; }).map(function (x) { return '<button class="chip" data-act="gym-start" data-id="' + x.id + '">' + esc(x.name) + '</button>'; }).join('') + '</div></div><div class="orstart"><span>Work on</span><div class="chips">' + C.readyMade.map(function (x) { return '<button class="chip dim" data-act="gym-start" data-kind="ready" data-id="' + x.id + '">' + esc(x.name) + '</button>'; }).join('') + '</div></div></section>';
   }
@@ -896,7 +995,7 @@
   function strip(p) {
     var h = '', on = null, was = function (k) { var l = lift(k), x = !l.area && lastTime(k, '9999'); return x && x.s.length ? '<small class="was">Last: ' + esc(setsText(l, x.s)) + '</small>' : ''; };
     p.exercises.forEach(function (e) { if (e.part && e.part !== on) { h += (on === null ? '' : '</div>') + '<p class="grp">' + PART[e.part] + '</p><div class="strip">'; on = e.part; } else if (on === null) { h += '<div class="strip">'; on = ''; }
-      h += '<a href="#/gym/x/' + esc(e.k) + '">' + MV.thumb(pic(e.k)) + '<span><b>' + esc(e.name) + '</b><small>' + esc(e.sets || '') + (e.ss ? ' · with the next' : '') + '</small>' + was(e.k) + '</span></a>'; });
+      h += '<a href="#/gym/x/' + esc(e.k) + '">' + MV.thumb(pic(e.k)) + '<span><b>' + esc(e.name) + '</b><small>' + esc(e.sets || '') + (paired(e) ? ' · with the next' : '') + '</small>' + was(e.k) + '</span></a>'; });
     return h ? '<div class="strips">' + h + '</div></div>' : '';
   }
   LD.actions['gym-past'] = function () {
@@ -929,7 +1028,7 @@
       var k = r.ex[0][0], tag = r.ex.reduce(function (a, x) { return a || loadTag(lift(x[0])); }, '');
       return '<div class="ready"><div class="rtop"><a href="#/gym/x/' + k + '" tabindex="-1" aria-hidden="true">' + MV.thumb(pic(k)) + '</a><div><b>' + esc(r.name) + '</b><small>' + esc(r.blurb) + '</small></div></div>' +
         '<p class="rkey"><small>If you only do one</small><a href="#/gym/x/' + k + '">' + esc(name(k)) + '</a> <span>' + esc(r.ex[0][1]) + '</span><br>' + esc(r.why) + '</p><p>Then: ' + r.ex.slice(1).map(function (x) { return esc(name(x[0])); }).join(', ') + '.</p>' + (tag ? '<small>' + tag + '</small>' : '') +
-        '<div class="btnrow"><button class="btn sm primary" data-act="gym-start" data-kind="ready" data-id="' + r.id + '">Start, ' + r.mins + ' min</button><button class="btn sm" data-act="gym-start" data-kind="ready" data-one="1" data-id="' + r.id + '">Just the one</button><button class="btn sm ghost" data-act="gym-copy" data-id="' + r.id + '">Copy to mine</button></div></div>';
+        '<div class="btnrow"><button class="btn sm primary" data-act="gym-start" data-kind="ready" data-id="' + r.id + '">Start, ' + estReady(r) + ' min</button><button class="btn sm" data-act="gym-start" data-kind="ready" data-one="1" data-id="' + r.id + '">Just the one</button><button class="btn sm ghost" data-act="gym-copy" data-id="' + r.id + '">Copy to mine</button></div></div>';
     }).join('') + '</div></section>';
   }
   LD.actions['gym-grp'] = function (d) { V.grp = d.v; var y = window.pageYOffset; U().render(); window.scrollTo(0, y); };
@@ -962,7 +1061,7 @@
       var m = D.fmt(h.d, { month: 'long', year: 'numeric' }), mus = muscles(h.ex), head = m !== month ? '<p class="grp hmonth">' + m + '</p>' : ''; month = m;
       var fill = function (k) { return B.ramp[lvl(mus[k] || 0, 'now')]; };
       return head + '<article class="hcard"><div class="hmain"><header><div><b>' + esc(h.name) + '</b><small>' + D.fmt(h.d) + (h.w.at != null ? ', ' + CH.clock(h.w.at) : '') + '</small></div>' + O.dots('workoutlog', h.d, h.name + ' on ' + D.fmt(h.d), true) + '</header><p class="hfacts">' + (facts(h) || 'Logged with one tap') + '</p>' +
-        (h.ex.length ? '<table class="hsets">' + h.ex.map(function (x) { return '<tr><th><a href="#/gym/x/' + esc(x.k) + '">' + esc(name(x.k)) + '</a></th><td>' + x.s.map(function (s) { return '<span' + (s.y === 'w' ? ' class="warm"' : '') + '>' + esc(setText(x.l, s)) + '</span>'; }).join(' ') + (x.note ? '<em>' + esc(x.note) + '</em>' : '') + '</td></tr>'; }).join('') + '</table>' : '') + (h.w.note ? '<p class="lnote">' + esc(h.w.note) + '</p>' : '') +
+        (h.ex.length ? '<table class="hsets">' + h.ex.map(function (x) { return '<tr><th><a href="#/gym/x/' + esc(x.k) + '">' + esc(name(x.k)) + '</a></th><td>' + x.s.map(function (s) { return '<span' + (s.y === 'w' ? ' class="warm"' : '') + '>' + esc(setText(x.l, s)) + '</span>'; }).join(' ') + (leftLine(x.s) ? '<em>' + leftLine(x.s) + '</em>' : '') + (x.note ? '<em>' + esc(x.note) + '</em>' : '') + '</td></tr>'; }).join('') + '</table>' : '') + (h.w.note ? '<p class="lnote">' + esc(h.w.note) + '</p>' : '') +
         (h.prs.length ? '<p class="hprs">' + U().icon('star') + ' ' + h.prs.map(function (p) { return esc(name(p.k)) + ': ' + p.say.toLowerCase() + ' ' + p.v; }).join('; ') + '</p>' : '') + '<div class="btnrow">' + (h.ex.length ? '<button class="btn sm" data-act="gym-start" data-kind="again" data-id="' + h.d + '">Do it again</button>' : '') + '<button class="btn sm ghost" data-act="gym-edit" data-id="' + h.d + '">' + (h.ex.length ? 'Change' : 'Fill in the sets') + '</button></div></div>' +
         (h.ex.length ? '<div class="hbody" aria-hidden="true">' + B.svg('front', { fill: fill }) + B.svg('back', { fill: fill }) + '</div>' : '') + '</article>';
     }).join('') + (all.length > (V.more || 30) ? '<button class="addlink" data-act="gym-more">Show older ones</button>' : '') : '<section class="card"><p class="empty">Your workouts will be listed here, newest first.</p></section>');
@@ -977,6 +1076,11 @@
       var v = pts.map(f); if (!v.some(Boolean)) return '';
       return card(key, ui.chartCard(ui.icon(ic) + ' ' + t, sb, function (w) { return CH.line(w, { name: t, values: v.map(function (x) { return x ? r1(x) : null; }), labels: lab, tips: tip, color: col, fmt: say }); }, { head: ['Day', t], rows: pts.map(function (p, i) { return [tip[i], v[i] ? say(r1(v[i])) : '–']; }).reverse() }));
     };
+    var leftCard = function () {
+      var v = pts.map(function (p) { var m = meanLeft(p.x.s); return m == null ? null : r1(m); }); if (v.every(function (x) { return x == null; })) return '';
+      return card('x-left', ui.chartCard(ui.icon('pulse') + ' Reps left', 'How many more you could have done, on average, each time. 0 is failure, and 4 means four or more.', function (w) { return CH.line(w, { name: 'Reps left', values: v, labels: lab, tips: tip, color: col, max: 4, fmt: leftSay }); },
+        { head: ['Day', 'Sets', 'Average left'], rows: pts.map(function (p, i) { return [tip[i], leftLine(p.x.s) || '–', v[i] == null ? '–' : leftSay(v[i])]; }).reverse() }));
+    };
     var kg = function (v) { return num(v) === String(v) || v % 1 === 0 ? num(v) + ' kg' : v + ' kg'; }, cnt = function (w) { return function (v) { return num(v) + w; }; };
     var tiles = b ? '<div class="tiles">' + (b.w ? ui.tile('Heaviest', r1(b.w) + ' <small>kg</small>', b.set && b.set.r ? 'for ' + b.set.r + ' reps' : '') : '') + (b.one ? ui.tile('One-rep estimate', r1(b.one) + ' <small>kg</small>', 'worked out from your sets') : '') + (b.r ? ui.tile('Most reps', String(b.r), 'in one set') : '') + (b.t && l.type !== 'w' ? ui.tile('Longest', l.type === 'c' ? mins(b.t) : clock(b.t)) : '') + (b.m ? ui.tile('Furthest', b.m + ' <small>km</small>') : '') +
       ui.tile('Done', pts.length + ' <small>' + (pts.length === 1 ? 'time' : 'times') + '</small>', 'Last on ' + D.fmt(pts[pts.length - 1].d, short)) + '</div>' : '';
@@ -986,7 +1090,7 @@
       (pts.length ? line('x-weight', 'peak', 'Heaviest set', 'The most weight in a set, each time.', function (p) { return p.x.best.w; }, kg) + line('x-one', 'star', 'One-rep estimate', 'The weight you could probably lift once, judged from sets of 12 or fewer.', function (p) { return p.x.best.one; }, kg) +
         line('x-volume', 'gym', 'Total weight', 'Weight × reps, added up for each workout.', function (p) { return p.x.vol; }, kg) + line('x-reps', 'chart', 'Total reps', 'All your reps in each workout.', function (p) { return sum(p.x.s.filter(working).map(function (s) { return s.r || 0; })); }, cnt(' reps')) +
         line('x-time', 'clock', 'Longest time', 'Your longest set each time.', function (p) { return p.x.best.t; }, clock) + line('x-dist', 'pulse', 'Distance', 'The furthest each time.', function (p) { return p.x.best.m; }, function (v) { return v + ' km'; }) +
-        '<section class="card" data-card="x-log"><header><h3>' + ui.icon('book') + ' Every time</h3></header><div class="loglist tall">' + pts.slice().reverse().map(function (p) { return '<div><b>' + D.fmt(p.d) + ' <small>' + p.x.s.map(function (s) { return esc(setText(l, s)) + (s.y === 'w' ? ' (warm-up)' : ''); }).join(', ') + '</small></b>' + O.dots('workoutlog', p.d, p.h.name + ' on ' + D.fmt(p.d)) + '</div>'; }).join('') + '</div></section>' :
+        leftCard() + '<section class="card" data-card="x-log"><header><h3>' + ui.icon('book') + ' Every time</h3></header><div class="loglist tall">' + pts.slice().reverse().map(function (p) { return '<div><b>' + D.fmt(p.d) + ' <small>' + p.x.s.map(function (s) { return esc(setText(l, s)) + (s.y === 'w' ? ' (warm-up)' : ''); }).join(', ') + (leftLine(p.x.s) ? '. ' + leftLine(p.x.s) : '') + '</small></b>' + O.dots('workoutlog', p.d, p.h.name + ' on ' + D.fmt(p.d)) + '</div>'; }).join('') + '</div></section>' :
         '<section class="card insight" data-card="x-none"><header><h3>No history yet</h3></header><p class="empty">Add it to a workout and its graphs start here.</p></section>') + '</div>';
   };
   LD.actions['gym-addthis'] = function (d) { lv.ex.push(entryFor(d.id, 3)); keep(); show(); U().toast(name(d.id) + ' added'); };
@@ -1010,7 +1114,7 @@
     var p = K.one(C.workouts.plans, G.nextPlan(date));
     return '<section class="card" data-card="workouts"><header><h3><a class="hlink" href="#/gym">' + U().icon('gym') + ' Workouts<span class="chev">›</span></a></h3></header>' +
       '<div class="homegym"><div><div class="worow"><span class="pips">' + pips + '</span></div><p class="hg1">' + n + ' of ' + s.workoutsPerWeek + ' this week</p>' +
-      '<p class="sub">' + (running ? 'You have one running now.' : w && w.log ? 'Done for ' + (isToday ? 'today' : 'this day') + '. Nice work.' : p.focus ? 'Next up: <b>' + esc(p.name) + '</b>. ' + esc(p.focus) + (p.minutes ? ', about ' + p.minutes + ' minutes.' : '.') : p.exercises.length ? (isToday ? 'Next up: ' : '') + p.exercises.slice(0, 5).map(function (e) { return esc(e.name); }).join(', ') + '.' : 'Next up: ' + esc(p.name) + '.') + '</p></div>' +
+      '<p class="sub">' + (running ? 'You have one running now.' : w && w.log ? 'Done for ' + (isToday ? 'today' : 'this day') + '. Nice work.' : p.focus ? 'Next up: <b>' + esc(p.name) + '</b>. ' + esc(p.focus) + (p.exercises.length ? ', about ' + est(p.exercises) + ' minutes.' : '.') : p.exercises.length ? (isToday ? 'Next up: ' : '') + p.exercises.slice(0, 5).map(function (e) { return esc(e.name); }).join(', ') + '.' : 'Next up: ' + esc(p.name) + '.') + '</p></div>' +
       '<a class="exbody" href="#/gym" aria-label="Muscles worked in the last 7 days">' + B.svg('front', { fill: fill }) + B.svg('back', { fill: fill }) + '</a></div>' +
       (w && w.log ? (running ? Y.startRow() : '') + Y.doneLine(date) : (isToday ? Y.startRow() : '') + '<div class="btnrow">' + one('full', 'Full session logged', 'Log a full one') + one('min', '10 minutes logged', 'Log 10 minutes') + '</div>' +
         '<p class="hint">' + (kind ? 'Tap again to undo.' : 'Already done one? Log it with one tap. A short one still counts.') + '</p>') + '</section>';

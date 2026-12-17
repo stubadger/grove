@@ -105,6 +105,7 @@
       if (!s.custom.lifts) s.custom.lifts = [];
       if (!s.custom.breaks) s.custom.breaks = [];
       if (s.gym.view === undefined && s.gym.have) ['cable', 'machine', 'other'].forEach(function (k) { if (s.gym.have.indexOf(k) < 0) s.gym.have = s.gym.have.concat([k]); });   /* once, when the program arrived: it uses the home gym */
+      if (!s.gym.v2) { s.gym.restAll = C.gymDefaults.restAll; s.gym.rest = C.gymDefaults.rest; s.gym.v2 = 1; }   /* once: two and a half minutes of rest for everything */
       for (var gk in C.gymDefaults) if (s.gym[gk] === undefined) s.gym[gk] = C.gymDefaults[gk];
       for (var fk in b.settings.focus) if (s.focus[fk] === undefined) s.focus[fk] = b.settings.focus[fk];
       st.settings = s;
@@ -540,6 +541,7 @@
               pl.exercises.forEach(function (e, ei) {
                 var l = LD.liftById[e.k], sets = [], kg = Math.round(({ barbell: 34, kettlebell: 12, dumbbell: 7, cable: 22, machine: 18 }[l.eq] || 8) * (1 + prog * 0.5) * 2 + rnd() * 2) / 2;
                 for (var q = 0, sn = parseInt(e.sets, 10) || 3; q < sn; q++) sets.push(l.type === 't' ? { t: Math.round(30 + prog * 25 + rnd() * 8) } : l.type === 'b' ? { r: Math.round(4 + prog * 5 + rnd() * 2) } : { w: kg, r: Math.round(8 + rnd() * 4) });
+                if (l.type !== 't' && !l.area && i < 45 && e.part !== 'warm') sets.forEach(function (s, q) { s.f = 1 + ((i * 7 + ei * 3) % 3) + Math.min(2, q); });
                 day.workout.log.push({ k: e.k, s: sets });
               });
             }
