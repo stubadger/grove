@@ -14,7 +14,7 @@ window.LD = window.LD || {};
 LD.config = {
   appName: 'Grove',
   /* Shown at the bottom of Settings so it is easy to tell which version a device is running. Change it with every publish. */
-  version: '17 December 2026, f',
+  version: '17 December 2026, g',
   /* Where the published copy lives. Used for the link inside phone reminders. */
   siteUrl: 'https://stubadger.github.io/grove/',
 

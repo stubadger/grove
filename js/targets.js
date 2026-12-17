@@ -119,7 +119,7 @@
   /* jumps are about speed, so they are never asked how close to failure they were */
   C.noFail = ['squat-jump', 'broad-jump', 'skater-hops'];
   var g = C.gymDefaults;
-  g.flow = true;        /* when a rest ends, the next set starts timing by itself */
+  g.flow = false;       /* true: when a rest ends, the next set starts timing by itself */
   g.gap = 10;           /* seconds to get set up when there is no rest before the next set */
   g.hold = true;        /* timed sets finish by themselves at their target */
   g.restAll = 150;      /* seconds of rest after every proper set, or '' to follow each exercise */

@@ -9,7 +9,7 @@
    The program itself (sessions, how-to notes) is js/program.js and the pictures are js/moves.js. A session's exercise can carry a part (warm, main, end),
    ss (go straight to the next one) and a target range like '3 × 8 to 12', which is what the "go up a little" hint reads.
 
-   How a workout flows (settings.gym.flow): a set is timed (lv.sw), ticking it starts the rest (lv.rest), the end of the rest sounds and starts the next set.
+   How a workout flows (settings.gym.flow): a set is timed (lv.sw), ticking it starts the rest (lv.rest), the end of the rest sounds and waits for Start set (or, with the switch on, starts it).
    lv.rest.go marks a short "get ready" instead of a rest, lv.hold is the moment it was paused, due() says which set comes next. The bar at the foot drives it.
 
    Pages: #/gym, #/gym/exercises, #/gym/history, #/gym/x/<exercise id> */
@@ -323,17 +323,22 @@
     return '<div class="adj">' + (lift(e.k).type === 't' && e.g && e.g.t ? one('secs', 'Each set', e.g.t) : '') + one('rest', 'Rest after', restFor(e)) + '</div>';
   }
   function moveOn() { var n = lv && due(); if (n && view() === 'one' && lv.cur !== n[0]) { lv.cur = n[0]; lv.hop = 1; keep(); } }   /* the rest is over: show the exercise that comes next */
-  function rest(secs) { lv.rest = secs > 0 ? { end: Date.now() + secs * 1000, tot: secs } : null; keep(); bar(); }
+  function rest(secs) { delete lv.over; lv.rest = secs > 0 ? { end: Date.now() + secs * 1000, tot: secs } : null; keep(); bar(); }
   LD.actions['gym-rest'] = function (d) {
     sound(); if (!lv || !lv.rest) return;
     unhold();
     var n = +d.v ? Math.round((lv.rest.end - Date.now()) / 1000 + +d.v) : 0;
-    if (n <= 0) { rest(0); if (flows()) go(); else moveOn(); soft(); return; }
+    if (n <= 0) {   /* Start was tapped, or −15 ran it out */
+      var set = lv.rest.go; rest(0);
+      if (set || autos()) go(); else { moveOn(); if (+d.v) { lv.over = 1; keep(); bar(); } else first(); }
+      soft(); return;
+    }
     lv.rest.end = Date.now() + n * 1000; lv.rest.tot = Math.max(lv.rest.tot, n); lv.rest.beep = 0; keep(); bar();
   };
 
   /* ---- the flow: the set is timed, ticking it starts the rest, the end of the rest starts the next set ---- */
-  var flows = function () { return !!lv && !lv.edit && !!gym().flow; };
+  var flows = function () { return !!lv && !lv.edit; };
+  var autos = function () { return flows() && !!gym().flow; };   /* off by default: the next set waits for a tap, so its time is only the set */
   function unhold() { if (!lv.hold) return; var d = Date.now() - lv.hold; lv.t0 += d; if (lv.rest) lv.rest.end += d; if (lv.sw) lv.sw.t0 += d; delete lv.hold; }
   function firstOpen(i) { var s = lv.ex[i] ? lv.ex[i].s : []; for (var j = 0; j < s.length; j++) if (!s[j].d) return j; return -1; }
   /* the set that comes next: on the exercise being shown, or else the next one in order. Null when everything is ticked. */
@@ -343,14 +348,14 @@
     if (firstOpen(i) < 0) i = nextUp(i, lv.ex[i].s.length - 1);
     var j = firstOpen(i); return j < 0 ? null : [i, j];
   }
-  function startSet(i, j) { lv.rest = null; lv.sw = { i: i, j: j, t0: Date.now() }; if (view() === 'one' && lv.cur !== i) { lv.cur = i; lv.hop = 1; } keep(); bar(); }
+  function startSet(i, j) { lv.rest = null; delete lv.over; lv.sw = { i: i, j: j, t0: Date.now() }; if (view() === 'one' && lv.cur !== i) { lv.cur = i; lv.hop = 1; } keep(); bar(); }
   function go() { var n = due(); if (n) startSet(n[0], n[1]); else { lv.rest = null; lv.sw = null; keep(); bar(); } }
-  function ready() { var g = +gym().gap || 0; if (!g) return go(); lv.sw = null; lv.rest = { end: Date.now() + g * 1000, tot: g, go: 1 }; keep(); bar(); }
+  function ready() { var g = +gym().gap || 0; if (!g) return go(); lv.sw = null; delete lv.over; lv.rest = { end: Date.now() + g * 1000, tot: g, go: 1 }; keep(); bar(); }
   function first() { var n = due(); if (!n) return; if (lift(lv.ex[n[0]].k).type === 't') ready(); else go(); }   /* a hold needs a moment to get into place */
   /* how long a timed set is for, and whether one set is done on both sides */
   function aimOf(i, j) { var e = lv.ex[i], s = e && e.s[j]; return !s || lift(e.k).type !== 't' ? 0 : s.t || e.g && e.g.t || 0; }
   var bothSides = function (e) { return /each side/.test(e.tg || '') && !/one each side/.test(e.tg || ''); };
-  LD.actions['gym-go-set'] = function () { if (!lv) return; sound(); unhold(); go(); soft(); };
+  LD.actions['gym-go-set'] = function () { if (!lv) return; sound(); unhold(); if (autos()) go(); else first(); soft(); };
   LD.actions['gym-done-set'] = function () { if (!lv || !lv.sw) return; sound(); tickSet(lv.sw.i, lv.sw.j); soft(); };
   LD.actions['gym-pause'] = function () { if (!lv) return; sound(); if (lv.hold) unhold(); else lv.hold = Date.now(); keep(); bar(); };
   LD.actions['gym-setrest'] = function (d) { if (!lv) return; sound(); unhold(); lv.sw = null; rest(+d.v); O.close(true); soft(); };
@@ -370,10 +375,10 @@
     if (lv.rest) {
       var ms = lv.rest.end - Date.now(), sec = Math.ceil(ms / 1000);
       if (ms <= 0) {
-        var late = ms < -4000, on = flows() && ms > -600000; lv.rest = null; keep();
+        var late = ms < -4000, on = (autos() || lv.rest.go) && ms > -600000; lv.rest = null; if (!on) lv.over = 1; keep();
         if (!late) chime();
         if (on) go(); else { moveOn(); bar(); }
-        if (late || !on) U().toast(late ? 'Your rest finished a while ago.' + (on ? ' The next set is running.' : ' Carry on when you are ready.') : 'Rest done. Next set when you are ready.');
+        if (late) U().toast('Your rest finished a while ago.' + (on ? ' The next set is running.' : ' Start when you are ready.'));
         soft();
       } else if (sec <= 3 && lv.rest.beep !== sec) { lv.rest.beep = sec; pip(); }
     }
@@ -427,14 +432,14 @@
     else if (st === 'rest') {
       left = Math.max(0, (lv.rest.end - Date.now()) / 1000); n = due();
       h = top((lv.rest.go ? 'Get ready' : 'Rest') + (n ? '. Next: <span>' + setName(n[0], n[1]) + '</span>' : ''), (left / lv.rest.tot * 100).toFixed(1), 'data-grbar') + '<div class="lbin"><b data-grest role="timer">' + clock(Math.ceil(left)) + '</b><span class="sp"></span>' +
-        b('gym-rest', '−15', '', ' data-v="-15" aria-label="15 seconds less"') + b('gym-rest', '+15', '', ' data-v="15" aria-label="15 seconds more"') + tools + open + b('gym-rest', lv.rest.go ? 'Start' : 'Skip', 'primary', ' data-v="0"' + main) + '</div>';
+        b('gym-rest', '−15', '', ' data-v="-15" aria-label="15 seconds less"') + b('gym-rest', '+15', '', ' data-v="15" aria-label="15 seconds more"') + tools + open + b('gym-rest', lv.rest.go || n && !autos() ? 'Start' : 'Skip', 'primary', ' data-v="0"' + main) + '</div>';
     } else if (st === 'set') {
       var away = onPage && view() === 'one' && lv.cur !== lv.sw.i && firstOpen(lv.cur) >= 0, aim = aimOf(lv.sw.i, lv.sw.j), sides = aim && bothSides(lv.ex[lv.sw.i]); say = swClock();
       h = top('<span>' + setName(lv.sw.i, lv.sw.j) + '</span>' + (sides ? lv.sw.side ? ', other side' : ', first side' : ''), aim ? say[1] : null, 'data-gswbar') + '<div class="lbin"><b data-gsc role="timer">' + say[0] + '</b><span class="sp"></span>' +
         (away ? b('gym-go-set', 'Start this one instead') : tools + b('gym-pause', U().icon('pause'), 'ic1', ' aria-label="Pause the workout"')) + open + b('gym-done-set', U().icon('check') + ' Done', 'primary', main) + '</div>';
     } else if (st === 'idle') {
       n = due();
-      h = top(n ? 'Next: <span>' + setName(n[0], n[1]) + '</span>' : 'Every set is done') + '<div class="lbin"><b data-gel>' + clock(elapsed()) + '</b><span class="sp"></span>' + (n ? tools : '') + open + (n ? b('gym-go-set', U().icon('play') + ' Start set', 'primary', main) : onPage ? b('gym-finish', 'Finish', 'primary', main) : '') + '</div>';
+      h = top(n ? (lv.over ? 'Rest done. ' : '') + 'Next: <span>' + setName(n[0], n[1]) + '</span>' : 'Every set is done') + '<div class="lbin">' + (n ? '<b>' + clock(aimOf(n[0], n[1])) : '<b data-gel>' + clock(elapsed())) + '</b><span class="sp"></span>' + (n ? tools : '') + open + (n ? b('gym-go-set', U().icon('play') + ' Start set', 'primary', main) : onPage ? b('gym-finish', 'Finish', 'primary', main) : '') + '</div>';
     } else if (!onPage) h = '<div class="lbin"><span class="lbl">' + esc(lv.name) + '</span><b data-gel>' + clock(elapsed()) + '</b><span class="sp"></span><a class="btn sm primary" href="#/gym">Back to it</a></div>';
     if (ask) h = '<div class="lbask"><p><span>' + setName(ask[0], ask[1]) + '.</span> Reps you had left?</p>' + leftBtns(ask[0], ask[1], ask[2]) + '</div>' + h;
     el.innerHTML = h;
@@ -468,7 +473,7 @@
     /* Stay on this exercise until its sets are done, and through the long rest after them. Only a short gap shows the next one early, to get set up. */
     var nx = !left ? i : !paired(e) && !(i && paired(lv.ex[i - 1])) && firstOpen(i) >= 0 ? i : nextUp(i, j), secs = left && gym().auto && !(paired(e) && nx !== i) ? gapFor(e, i, j, nx) : 0;
     if (view() === 'one') { var was = lv.cur; lv.cur = firstOpen(i) < 0 && secs > 30 ? i : nx; if (lv.cur !== was) lv.hop = 1; }
-    if (left && !secs && flows()) ready(); else rest(secs);
+    if (left && !secs && autos()) ready(); else rest(secs);
     keep();
   }
   LD.actions['gym-tick'] = function (d) { sound(); tickSet(+d.i, +d.j); paint(); };
@@ -588,7 +593,7 @@
   function livePanel() {
     var t = liveTotals(), ui = U();
     if (lv.end) return review();
-    return '<section class="live" id="live"><div class="livehead"><div class="lt1"><h2>' + esc(lv.name) + '</h2><p class="sub">' + (lv.edit ? 'Filling in ' + D.fmt(lv.edit) + '. Tick the sets you did.' : flows() ? 'Tick a set to end it. The rest and the next set start by themselves.' : 'Grey numbers are a suggestion. Tick a set to use them.') + '</p></div>' +
+    return '<section class="live" id="live"><div class="livehead"><div class="lt1"><h2>' + esc(lv.name) + '</h2><p class="sub">' + (lv.edit ? 'Filling in ' + D.fmt(lv.edit) + '. Tick the sets you did.' : autos() ? 'Tick a set to end it. The rest and the next set start by themselves.' : 'Tick a set to end it and rest. Tap Start when you are ready for the next one.') + '</p></div>' +
       '<div class="lstats">' + (lv.edit ? '' : '<div><b data-gel role="timer">' + clock(elapsed()) + '</b><span>Time</span></div>') + '<div><b><span data-gvol>' + num(t.vol) + '</span> <small>kg</small></b><span>Lifted</span></div><div><b>' + t.done + '<small>/' + t.n + '</small></b><span>Sets</span></div>' +
       '<button class="btn primary" data-act="gym-finish" data-key="g-fin">' + (lv.edit ? 'Next' : 'Finish') + '</button></div></div>' +
       (lv.edit || lv.ex.length < 2 ? '' : '<div class="chips lview">' + [['one', 'One at a time'], ['list', 'Whole list']].map(function (x) { return '<button class="chip' + (view() === x[0] ? ' on' : '') + '" data-act="gym-view" data-v="' + x[0] + '" aria-pressed="' + (view() === x[0]) + '">' + x[1] + '</button>'; }).join('') + '</div>') +
@@ -687,9 +692,9 @@
   /* the timer settings, shared by the Timers panel and the Settings page */
   function timerFields() {
     return fields(pickOne('restAll', 'Rest between sets', [['', 'As each exercise says']].concat(restOpts.slice(1)), true), pickOne('warmRest', 'After warm-ups and stretches', [[0, 'None'], [10, '10 seconds'], [15, '15 seconds'], [20, '20 seconds'], [30, '30 seconds'], [45, '45 seconds']], true), pickOne('gap', 'Time to get set up', [[0, 'None'], [5, '5 seconds'], [10, '10 seconds'], [15, '15 seconds'], [20, '20 seconds'], [30, '30 seconds']], true)) +
-      K.hint('Getting set up is used when there is no rest before the next set.') +
+      K.hint('Getting set up is a short countdown before a timed hold, so you can put the phone down.') +
       (Object.keys(gym().restBy || {}).length ? '<div class="btnrow"><button type="button" class="btn sm" data-act="gym-samerest">Use these rests for every exercise again</button></div>' : '') +
-      switchOne('turns', 'Take turns between paired exercises', 'Two exercises back to back, then one rest. Shorter workouts. Off finishes all the sets of one first.') + switchOne('auto', 'Start the rest when I tick a set') + switchOne('flow', 'Start the next set when the rest ends') + switchOne('hold', 'End timed sets at their target', 'Off lets you hold for longer.') +
+      switchOne('turns', 'Take turns between paired exercises', 'Two exercises back to back, then one rest. Shorter workouts. Off finishes all the sets of one first.') + switchOne('auto', 'Start the rest when I tick a set') + switchOne('flow', 'Start the next set by itself', 'Off waits for you to tap Start, so only the set is timed.') + switchOne('hold', 'End timed sets at their target', 'Off lets you hold for longer.') +
       switchOne('fail', 'Ask how many reps I had left', 'One tap after a set, for the close-to-failure graphs. You can always ignore it.') +
       '<p class="grp">Sound</p>' + switchOne('sound', 'Play a sound when a timer ends', 'A phone stays quiet while it is locked or on silent.') + switchOne('count', 'Beep for the last three seconds') +
       fields(pickOne('snd', 'Sound', Object.keys(SOUNDS).map(function (k) { return [k, SOUNDS[k][0]]; })), pickOne('vol', 'How loud', [['quiet', 'Quiet'], ['normal', 'Normal'], ['loud', 'Loud']])) + '<div class="btnrow"><button type="button" class="btn sm" data-act="gym-hear">' + U().icon('play') + ' Hear it</button></div>';

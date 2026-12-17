@@ -106,6 +106,7 @@
       if (!s.custom.breaks) s.custom.breaks = [];
       if (s.gym.view === undefined && s.gym.have) ['cable', 'machine', 'other'].forEach(function (k) { if (s.gym.have.indexOf(k) < 0) s.gym.have = s.gym.have.concat([k]); });   /* once, when the program arrived: it uses the home gym */
       if (!s.gym.v2) { s.gym.restAll = C.gymDefaults.restAll; s.gym.rest = C.gymDefaults.rest; s.gym.v2 = 1; }   /* once: two and a half minutes of rest for everything */
+      if (!s.gym.v3) { s.gym.flow = false; s.gym.v3 = 1; }   /* once: the next set waits for a tap */
       for (var gk in C.gymDefaults) if (s.gym[gk] === undefined) s.gym[gk] = C.gymDefaults[gk];
       for (var fk in b.settings.focus) if (s.focus[fk] === undefined) s.focus[fk] = b.settings.focus[fk];
       st.settings = s;
